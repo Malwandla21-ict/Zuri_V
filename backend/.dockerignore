@@ -1,0 +1,10 @@
+.venv/
+data/
+tests/
+scripts/
+__pycache__/
+*.pyc
+.pytest_cache/
+pytest.ini
+requirements-dev.txt
+README.md

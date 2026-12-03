@@ -10,6 +10,7 @@ os.environ["AI_PROVIDER"] = "mock"
 os.environ["MOCK_DELAY_SECONDS"] = "0"
 os.environ["DATA_DIR"] = tempfile.mkdtemp(prefix="zuri_test_")
 os.environ["CORS_ORIGINS"] = "http://localhost:5173"
+os.environ["CORS_ORIGIN_REGEX"] = r"https://zuri-v(-[a-z0-9-]+)?\.vercel\.app"
 os.environ["MAX_UPLOAD_MB"] = "1"
 
 import pytest  # noqa: E402

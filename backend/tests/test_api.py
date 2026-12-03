@@ -147,3 +147,17 @@ def test_migration_adds_new_columns_to_an_old_database(tmp_path, monkeypatch):
     job = db.get_job("old")
     assert job["duration_seconds"] == 2.0  # filled in by the column default
     assert job["seed"] is None
+
+
+@pytest.mark.parametrize(
+    "origin,allowed",
+    [
+        ("https://zuri-v.vercel.app", True),
+        ("https://zuri-v-git-main-someone.vercel.app", True),
+        ("https://evil.example.com", False),
+        ("https://zuri-v.vercel.app.evil.com", False),
+    ],
+)
+def test_cors_origin_regex(client, origin, allowed):
+    response = client.get("/api/health", headers={"Origin": origin})
+    assert (response.headers.get("access-control-allow-origin") == origin) is allowed

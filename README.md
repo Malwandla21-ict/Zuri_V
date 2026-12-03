@@ -22,6 +22,10 @@ Zuri_V/
 └── README.md
 ```
 
+## Deploy
+
+Backend to a Hugging Face Docker Space, frontend to Vercel: see [docs/DEPLOY.md](docs/DEPLOY.md).
+
 ## Roadmap
 
 - [x] Phase 0: repo setup

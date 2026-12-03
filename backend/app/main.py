@@ -53,6 +53,8 @@ app = FastAPI(
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.cors_origins,
+    # Optional pattern, e.g. for Vercel preview URLs that change on every deploy.
+    allow_origin_regex=settings.cors_origin_regex,
     allow_methods=["GET", "POST"],
     allow_headers=["*"],
 )

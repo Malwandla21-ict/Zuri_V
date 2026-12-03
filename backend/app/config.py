@@ -30,6 +30,7 @@ class Settings:
     hf_token: str | None
     hf_space_id: str
     cors_origins: list[str]
+    cors_origin_regex: str | None
     data_dir: Path
     mock_delay_seconds: float
     max_upload_mb: int
@@ -54,6 +55,7 @@ def load_settings() -> Settings:
         hf_token=os.getenv("HF_TOKEN") or None,
         hf_space_id=os.getenv("HF_SPACE_ID") or "zerogpu-aoti/wan2-2-fp8da-aoti-faster",
         cors_origins=_csv(os.getenv("CORS_ORIGINS", "http://localhost:5173")),
+        cors_origin_regex=os.getenv("CORS_ORIGIN_REGEX") or None,
         data_dir=Path(os.getenv("DATA_DIR") or BACKEND_DIR / "data"),
         mock_delay_seconds=float(os.getenv("MOCK_DELAY_SECONDS", "8")),
         max_upload_mb=int(os.getenv("MAX_UPLOAD_MB", "10")),

@@ -18,7 +18,11 @@ backend/
 │       ├── base.py      VideoProvider interface + error types
 │       ├── mock.py      fake AI for UI work (free)
 │       └── hf_space.py  real Wan 2.2 Space via gradio_client
-├── scripts/generate_once.py   Phase 1 standalone test
+├── scripts/
+│   ├── generate_once.py    Phase 1 standalone test
+│   └── deploy_space.py     upload to the Hugging Face Space
+├── space/README.md      the Space's README (config header for Hugging Face)
+├── Dockerfile           container the Space builds and runs
 ├── tests/               pytest suite (runs on the mock provider)
 └── data/                created at runtime: zuri.db, uploads/, videos/ (git-ignored)
 ```
@@ -62,6 +66,10 @@ Set `AI_PROVIDER` in `.env`:
 ```powershell
 python -m pytest
 ```
+
+## Deploy
+
+See [docs/DEPLOY.md](../docs/DEPLOY.md).
 
 ## Storage on free Hugging Face Spaces
 
