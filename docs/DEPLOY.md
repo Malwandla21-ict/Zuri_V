@@ -92,6 +92,9 @@ Open the Vercel URL. The header should say **Mock provider**. Generate a test vi
 
 Set `AI_PROVIDER` to `hf_space`. After the restart, the header says **Wan 2.2 on Hugging Face**.
 
+Don't use `AI_PROVIDER=xai` on a public deployment: the API has no login, so any visitor could
+spend your xAI credit. Use the xAI provider locally only.
+
 ## Updating
 
 - **Frontend:** `git push`. Vercel rebuilds automatically.

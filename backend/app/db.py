@@ -25,7 +25,10 @@ CREATE TABLE IF NOT EXISTS jobs (
     video_filename  TEXT,
     duration_seconds REAL NOT NULL DEFAULT 2.0,
     seed            INTEGER,                -- requested seed, then the seed actually used
-    error_code      TEXT,                   -- quota_exceeded | provider_error | internal_error
+    quality         TEXT,                   -- provider quality id (e.g. draft/best), if any
+    progress        INTEGER,                -- 0-100 while running, if the provider reports it
+    cost_usd        REAL,                   -- what the video cost, for paid providers
+    error_code      TEXT,                   -- quota_exceeded | content_blocked | provider_error | internal_error
     error_message   TEXT,
     created_at      TEXT NOT NULL,
     updated_at      TEXT NOT NULL
@@ -38,6 +41,9 @@ CREATE INDEX IF NOT EXISTS idx_jobs_created_at ON jobs (created_at DESC);
 ADDED_COLUMNS = {
     "duration_seconds": "REAL NOT NULL DEFAULT 2.0",
     "seed": "INTEGER",
+    "quality": "TEXT",
+    "progress": "INTEGER",
+    "cost_usd": "REAL",
 }
 
 
@@ -83,6 +89,7 @@ def create_job(
     image_filename: str,
     duration_seconds: float,
     seed: int | None = None,
+    quality: str | None = None,
     job_id: str | None = None,
 ) -> dict[str, Any]:
     job_id = job_id or uuid.uuid4().hex
@@ -90,15 +97,15 @@ def create_job(
     with connect() as conn:
         conn.execute(
             "INSERT INTO jobs (id, status, prompt, provider, image_filename, duration_seconds, seed, "
-            "created_at, updated_at) VALUES (?, 'queued', ?, ?, ?, ?, ?, ?, ?)",
-            (job_id, prompt, provider, image_filename, duration_seconds, seed, now, now),
+            "quality, created_at, updated_at) VALUES (?, 'queued', ?, ?, ?, ?, ?, ?, ?, ?)",
+            (job_id, prompt, provider, image_filename, duration_seconds, seed, quality, now, now),
         )
     return get_job(job_id)  # type: ignore[return-value]
 
 
 def update_job(job_id: str, **fields: Any) -> None:
     # Only allow known columns, so a typo can't turn into bad SQL.
-    allowed = {"status", "video_filename", "error_code", "error_message", "seed"}
+    allowed = {"status", "video_filename", "error_code", "error_message", "seed", "progress", "cost_usd"}
     unknown = set(fields) - allowed
     if unknown:
         raise ValueError(f"Unknown job fields: {unknown}")

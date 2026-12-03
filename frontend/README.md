@@ -14,7 +14,7 @@ src/
 └── components/
     ├── Header.tsx          app name + which provider the API is using
     ├── ImageDropzone.tsx   drag-and-drop upload with preview and validation
-    ├── SettingsPanel.tsx   video length (1–5 s) and seed
+    ├── SettingsPanel.tsx   quality, length, seed and cost, built from the provider's capabilities
     ├── JobStage.tsx        placeholder → progress → video / error
     └── HistoryGrid.tsx     past generations
 ```

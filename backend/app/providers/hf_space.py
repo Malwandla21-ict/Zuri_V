@@ -10,7 +10,15 @@ from pathlib import Path
 
 from gradio_client import Client, handle_file
 
-from .base import GenerationOptions, GenerationResult, ProviderError, QuotaExceededError, VideoProvider
+from .base import (
+    Capabilities,
+    GenerationOptions,
+    GenerationResult,
+    ProgressCallback,
+    ProviderError,
+    QuotaExceededError,
+    VideoProvider,
+)
 
 log = logging.getLogger(__name__)
 
@@ -20,6 +28,16 @@ BUSY_PHRASES = ("no gpu", "gpu is not available", "queue is full", "too many req
 
 class HFSpaceProvider(VideoProvider):
     name = "hf_space"
+    # The Space accepts 0.5-5 s; below 1 s isn't useful.
+    capabilities = Capabilities(
+        min_duration=1,
+        max_duration=5,
+        duration_step=0.5,
+        default_duration=2,
+        supports_seed=True,
+        has_audio=False,
+        cost_basis="gpu_quota",
+    )
 
     # Fixed on purpose: this Space's fast "Lightning" setup is tuned for ~6 steps
     # and guidance 1. Raising them mostly burns quota without better results.
@@ -32,7 +50,12 @@ class HFSpaceProvider(VideoProvider):
         self.token = token
 
     def generate(
-        self, image_path: Path, prompt: str, output_path: Path, options: GenerationOptions
+        self,
+        image_path: Path,
+        prompt: str,
+        output_path: Path,
+        options: GenerationOptions,
+        on_progress: ProgressCallback | None = None,  # the Space doesn't report progress
     ) -> GenerationResult:
         try:
             # A fresh client per job: generation takes minutes, and a long-lived

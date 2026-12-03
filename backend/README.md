@@ -15,9 +15,10 @@ backend/
 │   ├── config.py        settings from environment variables
 │   ├── assets/          sample video for the mock provider
 │   └── providers/       swappable AI services
-│       ├── base.py      VideoProvider interface + error types
+│       ├── base.py      VideoProvider interface, capabilities, error types
 │       ├── mock.py      fake AI for UI work (free)
-│       └── hf_space.py  real Wan 2.2 Space via gradio_client
+│       ├── hf_space.py  Wan 2.2 Space via gradio_client (free quota)
+│       └── xai.py       Grok Imagine via xAI's paid API
 ├── scripts/
 │   ├── generate_once.py    Phase 1 standalone test
 │   └── deploy_space.py     upload to the Hugging Face Space
@@ -31,15 +32,18 @@ backend/
 
 | Method | Path              | What it does                                           |
 | ------ | ----------------- | ------------------------------------------------------ |
-| POST   | `/api/jobs`       | multipart `image` + `prompt` → `202 {job_id}` at once  |
-| GET    | `/api/jobs/{id}`  | status `queued`/`running`/`done`/`failed`, error, URLs |
+| POST   | `/api/jobs`       | multipart `image`, `prompt`, optional `duration_seconds`, `seed`, `quality` → `202 {job_id}` |
+| GET    | `/api/jobs/{id}`  | status `queued`/`running`/`done`/`failed`, progress, cost, error, URLs |
 | GET    | `/api/jobs`       | history, newest first (`?limit=50`)                    |
-| GET    | `/api/health`     | `{status, provider}`                                   |
+| GET    | `/api/health`     | `{status, provider, capabilities}`                     |
 | GET    | `/media/videos/…` | generated videos (static files)                        |
 | GET    | `/media/uploads/…`| uploaded images (static files)                         |
 
-Failed jobs carry an `error_code` (`quota_exceeded`, `provider_error`, `internal_error`)
-and a user-friendly `error_message`.
+`capabilities` tells the frontend what the active provider supports (length range, seed,
+audio, quality options, how it's charged). `POST /api/jobs` validates against it.
+
+Failed jobs carry an `error_code` (`quota_exceeded`, `content_blocked`, `provider_error`,
+`internal_error`) and a user-friendly `error_message`.
 
 ## Run locally
 
@@ -57,9 +61,16 @@ Open http://localhost:7860/docs. Settings come from the repo-root `.env` (see `.
 
 Set `AI_PROVIDER` in `.env`:
 
-- `mock` (default): waits `MOCK_DELAY_SECONDS`, returns a sample video. Free.
-  Put `[quota]` or `[fail]` in the prompt to simulate errors.
-- `hf_space`: real Wan 2.2 via `HF_SPACE_ID`. Needs `HF_TOKEN`. Uses free GPU quota (~3 runs a day).
+| Provider   | Length  | Audio | Cost                          | Needs        |
+| ---------- | ------- | ----- | ----------------------------- | ------------ |
+| `mock`     | 1–15 s  | no    | free (sample clip)            | nothing      |
+| `hf_space` | 1–5 s   | no    | free, a few videos a day      | `HF_TOKEN`   |
+| `xai`      | 1–15 s  | yes   | $0.02/s (720p) or $0.08/s (1080p) | `XAI_API_KEY` |
+
+- `mock`: put `[quota]`, `[blocked]` or `[fail]` in the prompt to simulate errors.
+- `xai`: Grok Imagine Video 1.5 (Draft = `-lite` at 720p, Best = full model at 1080p).
+  Prices from https://docs.grok.com/docs/models. The real cost of each video is recorded.
+  **The key spends money: run it locally only, don't deploy a public site with it.**
 
 ## Tests
 

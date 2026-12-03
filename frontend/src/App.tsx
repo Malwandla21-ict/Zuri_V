@@ -21,6 +21,7 @@ export default function App() {
   const [image, setImageState] = useState<SelectedImage | null>(null)
   const [prompt, setPrompt] = useState('')
   const [duration, setDuration] = useState(2)
+  const [quality, setQuality] = useState<string | null>(null)
   const [seed, setSeed] = useState('')
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [submitting, setSubmitting] = useState(false)
@@ -52,6 +53,9 @@ export default function App() {
       .then((h) => {
         setHealth(h)
         setOffline(false)
+        // Start from the provider's own defaults.
+        setDuration(h.capabilities.default_duration)
+        setQuality(h.capabilities.qualities[0]?.id ?? null)
       })
       .catch(() => setOffline(true))
     listJobs()
@@ -89,7 +93,8 @@ export default function App() {
     if (!image) return setFormError('Add an image first.')
     if (!prompt.trim()) return setFormError('Describe the motion you want.')
 
-    const seedNumber = seed.trim() === '' ? null : Number(seed)
+    const supportsSeed = health?.capabilities.supports_seed ?? false
+    const seedNumber = !supportsSeed || seed.trim() === '' ? null : Number(seed)
     if (seedNumber !== null && (!Number.isInteger(seedNumber) || seedNumber < 0 || seedNumber > 2147483647)) {
       setSettingsOpen(true)
       return setFormError('Seed must be a whole number between 0 and 2147483647.')
@@ -99,7 +104,11 @@ export default function App() {
     setSubmitting(true)
     setPickedJob(null)
     try {
-      const { job_id } = await createJob(image.file, prompt.trim(), { durationSeconds: duration, seed: seedNumber })
+      const { job_id } = await createJob(image.file, prompt.trim(), {
+        durationSeconds: duration,
+        seed: seedNumber,
+        quality,
+      })
       setActiveJobId(job_id)
       loadHistory()
     } catch (error) {
@@ -169,16 +178,21 @@ export default function App() {
               />
             </div>
 
-            <SettingsPanel
-              open={settingsOpen}
-              onToggle={setSettingsOpen}
-              duration={duration}
-              onDurationChange={setDuration}
-              seed={seed}
-              onSeedChange={setSeed}
-              imageSize={imageSize}
-              disabled={generating}
-            />
+            {health && (
+              <SettingsPanel
+                caps={health.capabilities}
+                open={settingsOpen}
+                onToggle={setSettingsOpen}
+                duration={duration}
+                onDurationChange={setDuration}
+                quality={quality}
+                onQualityChange={setQuality}
+                seed={seed}
+                onSeedChange={setSeed}
+                imageSize={imageSize}
+                disabled={generating}
+              />
+            )}
 
             {formError && (
               <p role="alert" className="text-sm text-red-700">
@@ -199,7 +213,8 @@ export default function App() {
             job={stageJob}
             submitting={!pickedJob && (submitting || (activeJobId !== null && polledJob === null))}
             connectionLost={!pickedJob && connectionLost}
-            isMock={health?.provider === 'mock'}
+            caps={health?.capabilities ?? null}
+            providerName={health?.provider ?? null}
             onReuseSeed={handleReuseSeed}
           />
         </div>

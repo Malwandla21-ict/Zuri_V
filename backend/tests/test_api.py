@@ -23,7 +23,11 @@ def create(client, png, prompt="the cat turns its head", **extra):
 def test_health_reports_mock_provider(client):
     response = client.get("/api/health")
     assert response.status_code == 200
-    assert response.json() == {"status": "ok", "provider": "mock"}
+    body = response.json()
+    assert body["provider"] == "mock"
+    assert body["capabilities"]["max_duration"] == 15
+    assert body["capabilities"]["supports_seed"] is True
+    assert body["capabilities"]["qualities"] == []
 
 
 def test_job_lifecycle_ends_with_a_playable_video(client, png):
@@ -109,20 +113,27 @@ def test_cors_allows_the_frontend(client):
 def test_defaults_when_no_settings_sent(client, png):
     job_id = create(client, png).json()["job_id"]
     job = client.get(f"/api/jobs/{job_id}").json()
-    assert job["duration_seconds"] == 2.0  # VIDEO_DURATION_SECONDS default
+    assert job["duration_seconds"] == 2.0  # the mock provider's default
     assert isinstance(job["seed"], int)  # a random seed was picked and recorded
+    assert job["progress"] == 100
 
 
 def test_duration_and_seed_are_stored_and_returned(client, png):
-    job_id = create(client, png, duration_seconds="4.5", seed="12345").json()["job_id"]
+    job_id = create(client, png, duration_seconds="12.5", seed="12345").json()["job_id"]
     job = client.get(f"/api/jobs/{job_id}").json()
-    assert job["duration_seconds"] == 4.5
+    assert job["duration_seconds"] == 12.5
     assert job["seed"] == 12345
 
 
 @pytest.mark.parametrize(
     "field,value",
-    [("duration_seconds", "0.5"), ("duration_seconds", "6"), ("seed", "-1"), ("seed", "2147483648")],
+    [
+        ("duration_seconds", "0.5"),
+        ("duration_seconds", "16"),
+        ("seed", "-1"),
+        ("seed", "2147483648"),
+        ("quality", "best"),  # the mock provider has no quality options
+    ],
 )
 def test_out_of_range_settings_are_rejected(client, png, field, value):
     assert create(client, png, **{field: value}).status_code == 422
@@ -161,3 +172,10 @@ def test_migration_adds_new_columns_to_an_old_database(tmp_path, monkeypatch):
 def test_cors_origin_regex(client, origin, allowed):
     response = client.get("/api/health", headers={"Origin": origin})
     assert (response.headers.get("access-control-allow-origin") == origin) is allowed
+
+
+def test_content_blocked_error_code(client, png):
+    job_id = create(client, png, "dance [blocked]").json()["job_id"]
+    job = client.get(f"/api/jobs/{job_id}").json()
+    assert job["status"] == "failed"
+    assert job["error_code"] == "content_blocked"

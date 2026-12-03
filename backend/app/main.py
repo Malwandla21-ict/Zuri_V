@@ -18,8 +18,8 @@ from fastapi.staticfiles import StaticFiles
 from . import db
 from .config import settings
 from .jobs import run_job
-from .providers import MAX_DURATION_SECONDS, MAX_SEED, MIN_DURATION_SECONDS, get_provider
-from .schemas import Health, JobCreated, JobOut
+from .providers import MAX_SEED, Capabilities, get_provider
+from .schemas import CapabilitiesOut, Health, JobCreated, JobOut
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 log = logging.getLogger("zuri")
@@ -72,7 +72,13 @@ def root() -> dict[str, str]:
 
 @app.get("/api/health", response_model=Health, tags=["meta"])
 def health(request: Request) -> Health:
-    return Health(status="ok", provider=request.app.state.provider.name)
+    """Also returns what the active provider supports, so the UI can adapt its controls."""
+    provider = request.app.state.provider
+    return Health(
+        status="ok",
+        provider=provider.name,
+        capabilities=CapabilitiesOut.from_capabilities(provider.capabilities),
+    )
 
 
 @app.post(
@@ -87,18 +93,19 @@ async def create_job(
     image: UploadFile = File(..., description="JPEG, PNG or WebP image"),
     prompt: str = Form(..., description="Describe the motion you want", max_length=MAX_PROMPT_LENGTH),
     duration_seconds: float | None = Form(
-        None,
-        ge=MIN_DURATION_SECONDS,
-        le=MAX_DURATION_SECONDS,
-        description="Video length in seconds. Longer uses more GPU quota. Defaults to VIDEO_DURATION_SECONDS.",
+        None, description="Video length in seconds. Allowed range: see /api/health capabilities."
     ),
     seed: int | None = Form(
-        None, ge=0, le=MAX_SEED, description="Reuse a seed to reproduce a result. Leave empty for random."
+        None, ge=0, le=MAX_SEED, description="Reuse a seed to reproduce a result (if the provider supports it)."
     ),
+    quality: str | None = Form(None, description="Quality option id (if the provider has any)."),
 ) -> JobCreated:
     prompt = prompt.strip()
     if not prompt:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Please describe the motion you want.")
+
+    provider = request.app.state.provider
+    duration, quality = _validate_settings(provider.capabilities, duration_seconds, seed, quality)
 
     extension = ALLOWED_IMAGE_TYPES.get(image.content_type or "")
     if extension is None:
@@ -110,13 +117,13 @@ async def create_job(
     image_filename = f"{job_id}{extension}"
     await _save_upload(image, settings.uploads_dir / image_filename)
 
-    provider = request.app.state.provider
     db.create_job(
         prompt=prompt,
         provider=provider.name,
         image_filename=image_filename,
-        duration_seconds=duration_seconds or settings.video_duration_seconds,
+        duration_seconds=duration,
         seed=seed,
+        quality=quality,
         job_id=job_id,
     )
 
@@ -136,6 +143,29 @@ def get_job(job_id: str) -> JobOut:
     if row is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Job not found.")
     return JobOut.from_row(row)
+
+
+def _validate_settings(
+    caps: Capabilities, duration: float | None, seed: int | None, quality: str | None
+) -> tuple[float, str | None]:
+    """Check the request against what the active provider supports. Returns (duration, quality)."""
+
+    def reject(message: str) -> HTTPException:
+        return HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, message)
+
+    if duration is None:
+        duration = caps.default_duration
+    if not caps.min_duration <= duration <= caps.max_duration:
+        raise reject(f"Length must be between {caps.min_duration:g} and {caps.max_duration:g} seconds.")
+    if seed is not None and not caps.supports_seed:
+        raise reject("This AI provider doesn't support seeds. Leave the seed empty.")
+
+    option = caps.quality(quality)
+    if caps.qualities and option is None:
+        raise reject(f"Unknown quality '{quality}'. Choose one of: {', '.join(q.id for q in caps.qualities)}.")
+    if not caps.qualities and quality is not None:
+        raise reject("This AI provider has no quality options. Leave quality empty.")
+    return duration, option.id if option else None
 
 
 async def _save_upload(upload: UploadFile, destination: Path) -> None:

@@ -1,5 +1,11 @@
 import type { Health } from '../lib/api'
 
+const PROVIDER_NAMES: Record<string, string> = {
+  mock: 'Mock provider (sample video)',
+  hf_space: 'Wan 2.2 on Hugging Face',
+  xai: 'Grok Imagine (xAI)',
+}
+
 interface Props {
   health: Health | null
   offline: boolean
@@ -8,8 +14,7 @@ interface Props {
 export function Header({ health, offline }: Props) {
   let mode = 'Connecting…'
   if (offline) mode = 'API offline'
-  else if (health?.provider === 'mock') mode = 'Mock provider (sample video)'
-  else if (health) mode = 'Wan 2.2 on Hugging Face'
+  else if (health) mode = PROVIDER_NAMES[health.provider] ?? health.provider
 
   return (
     <header className="border-b border-zinc-200">

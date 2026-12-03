@@ -7,7 +7,7 @@
 const API_URL = (import.meta.env.VITE_API_URL ?? 'http://localhost:7860').replace(/\/+$/, '')
 
 export type JobStatus = 'queued' | 'running' | 'done' | 'failed'
-export type ErrorCode = 'quota_exceeded' | 'provider_error' | 'internal_error'
+export type ErrorCode = 'quota_exceeded' | 'content_blocked' | 'provider_error' | 'internal_error'
 
 // Mirrors JobOut in backend/app/schemas.py
 export interface Job {
@@ -17,6 +17,9 @@ export interface Job {
   provider: string
   duration_seconds: number
   seed: number | null
+  quality: string | null
+  progress: number | null
+  cost_usd: number | null
   error_code: ErrorCode | null
   error_message: string | null
   image_url: string
@@ -25,9 +28,28 @@ export interface Job {
   updated_at: string
 }
 
+export interface QualityOption {
+  id: string
+  label: string
+  usd_per_second: number | null
+}
+
+/** What the active provider supports. Mirrors CapabilitiesOut in backend/app/schemas.py */
+export interface Capabilities {
+  min_duration: number
+  max_duration: number
+  duration_step: number
+  default_duration: number
+  supports_seed: boolean
+  has_audio: boolean
+  cost_basis: 'free' | 'gpu_quota' | 'usd'
+  qualities: QualityOption[]
+}
+
 export interface Health {
   status: 'ok'
   provider: string
+  capabilities: Capabilities
 }
 
 /** An error with a message that is safe to show to the user. */
@@ -77,7 +99,8 @@ export function getHealth(): Promise<Health> {
 
 export interface JobSettings {
   durationSeconds: number
-  seed: number | null // null = random
+  seed: number | null // null = random (or not supported)
+  quality: string | null
 }
 
 export function createJob(
@@ -90,6 +113,7 @@ export function createJob(
   form.append('prompt', prompt)
   form.append('duration_seconds', String(settings.durationSeconds))
   if (settings.seed !== null) form.append('seed', String(settings.seed))
+  if (settings.quality !== null) form.append('quality', settings.quality)
   // Don't set Content-Type yourself: the browser adds the multipart boundary.
   return request('/api/jobs', { method: 'POST', body: form })
 }

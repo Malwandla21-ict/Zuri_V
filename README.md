@@ -10,7 +10,7 @@ Work in progress, built in phases as a learning and portfolio project.
 | -------- | ------------------------------------------------ | --------------------- |
 | Frontend | React + Vite + TypeScript + Tailwind CSS         | Vercel                |
 | Backend  | Python + FastAPI + SQLite                        | Hugging Face Spaces (Docker) |
-| AI       | Wan 2.2 image-to-video Space via `gradio_client` | Hugging Face (ZeroGPU) |
+| AI       | Swappable providers: Wan 2.2 Space via `gradio_client` (free), Grok Imagine via xAI API (paid, local use) | Hugging Face (ZeroGPU) / xAI |
 
 ## Repo layout
 
