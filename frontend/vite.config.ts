@@ -4,7 +4,9 @@ import { defineConfig } from 'vite'
 
 // Where the dev server forwards API calls. The backend only needs to listen on
 // this PC; phones and other devices go through the dev server.
-const apiTarget = process.env.API_PROXY_TARGET ?? 'http://localhost:7860'
+// 127.0.0.1 rather than "localhost": uvicorn listens on IPv4 only, and "localhost"
+// makes Node try IPv6 (::1) first.
+const apiTarget = process.env.API_PROXY_TARGET ?? 'http://127.0.0.1:7860'
 
 // https://vite.dev/config/
 export default defineConfig({
