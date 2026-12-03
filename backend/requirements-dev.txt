@@ -1,0 +1,4 @@
+# Tools for development and testing only (not installed in the deployed Space).
+-r requirements.txt
+pytest>=8
+httpx>=0.27

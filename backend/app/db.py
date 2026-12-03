@@ -1,0 +1,100 @@
+"""
+Job history stored in SQLite: a whole database in a single file (data/zuri.db).
+
+SQLite ships with Python, needs no server and costs nothing, which makes it
+perfect here. Trade-off: on a free Hugging Face Space the disk is wiped on
+restart, so history is temporary there.
+"""
+
+import sqlite3
+import uuid
+from contextlib import contextmanager
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any, Iterator
+
+from .config import settings
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS jobs (
+    id              TEXT PRIMARY KEY,
+    status          TEXT NOT NULL,          -- queued | running | done | failed
+    prompt          TEXT NOT NULL,
+    provider        TEXT NOT NULL,
+    image_filename  TEXT NOT NULL,
+    video_filename  TEXT,
+    error_code      TEXT,                   -- quota_exceeded | provider_error | internal_error
+    error_message   TEXT,
+    created_at      TEXT NOT NULL,
+    updated_at      TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_jobs_created_at ON jobs (created_at DESC);
+"""
+
+
+def _now() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
+@contextmanager
+def connect(db_path: Path | None = None) -> Iterator[sqlite3.Connection]:
+    """Open a short-lived connection. Commits on success, rolls back on error."""
+    conn = sqlite3.connect(db_path or settings.db_path)
+    conn.row_factory = sqlite3.Row  # lets us read columns by name: row["status"]
+    try:
+        yield conn
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
+
+
+def init_db() -> None:
+    settings.data_dir.mkdir(parents=True, exist_ok=True)
+    with connect() as conn:
+        conn.executescript(SCHEMA)
+        # Jobs that were in progress when the server stopped will never finish.
+        conn.execute(
+            "UPDATE jobs SET status = 'failed', error_code = 'internal_error', "
+            "error_message = 'The server restarted before this job finished. Please try again.', "
+            "updated_at = ? WHERE status IN ('queued', 'running')",
+            (_now(),),
+        )
+
+
+def create_job(prompt: str, provider: str, image_filename: str, job_id: str | None = None) -> dict[str, Any]:
+    job_id = job_id or uuid.uuid4().hex
+    now = _now()
+    with connect() as conn:
+        conn.execute(
+            "INSERT INTO jobs (id, status, prompt, provider, image_filename, created_at, updated_at) "
+            "VALUES (?, 'queued', ?, ?, ?, ?, ?)",
+            (job_id, prompt, provider, image_filename, now, now),
+        )
+    return get_job(job_id)  # type: ignore[return-value]
+
+
+def update_job(job_id: str, **fields: Any) -> None:
+    # Only allow known columns, so a typo can't turn into bad SQL.
+    allowed = {"status", "video_filename", "error_code", "error_message"}
+    unknown = set(fields) - allowed
+    if unknown:
+        raise ValueError(f"Unknown job fields: {unknown}")
+    fields["updated_at"] = _now()
+    assignments = ", ".join(f"{name} = ?" for name in fields)
+    with connect() as conn:
+        conn.execute(f"UPDATE jobs SET {assignments} WHERE id = ?", (*fields.values(), job_id))
+
+
+def get_job(job_id: str) -> dict[str, Any] | None:
+    with connect() as conn:
+        row = conn.execute("SELECT * FROM jobs WHERE id = ?", (job_id,)).fetchone()
+    return dict(row) if row else None
+
+
+def list_jobs(limit: int = 50) -> list[dict[str, Any]]:
+    with connect() as conn:
+        rows = conn.execute("SELECT * FROM jobs ORDER BY created_at DESC LIMIT ?", (limit,)).fetchall()
+    return [dict(row) for row in rows]

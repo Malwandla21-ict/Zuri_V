@@ -1,0 +1,64 @@
+"""
+App settings, read once from environment variables.
+
+Locally the values come from the repo-root .env file. On Hugging Face Spaces
+they come from the Space's "Variables and secrets" settings instead. The code
+doesn't care where they came from; it just reads os.environ.
+"""
+
+import os
+from dataclasses import dataclass
+from pathlib import Path
+
+from dotenv import load_dotenv
+
+BACKEND_DIR = Path(__file__).resolve().parents[1]
+REPO_ROOT = BACKEND_DIR.parent
+
+# Load .env if it exists. It never overrides variables that are already set,
+# so real environment variables (e.g. Space secrets) always win.
+load_dotenv(REPO_ROOT / ".env")
+
+
+def _csv(value: str) -> list[str]:
+    return [item.strip().rstrip("/") for item in value.split(",") if item.strip()]
+
+
+@dataclass(frozen=True)
+class Settings:
+    ai_provider: str
+    hf_token: str | None
+    hf_space_id: str
+    cors_origins: list[str]
+    data_dir: Path
+    mock_delay_seconds: float
+    max_upload_mb: int
+    video_duration_seconds: float
+
+    @property
+    def db_path(self) -> Path:
+        return self.data_dir / "zuri.db"
+
+    @property
+    def uploads_dir(self) -> Path:
+        return self.data_dir / "uploads"
+
+    @property
+    def videos_dir(self) -> Path:
+        return self.data_dir / "videos"
+
+
+def load_settings() -> Settings:
+    return Settings(
+        ai_provider=os.getenv("AI_PROVIDER", "mock").strip().lower(),
+        hf_token=os.getenv("HF_TOKEN") or None,
+        hf_space_id=os.getenv("HF_SPACE_ID") or "zerogpu-aoti/wan2-2-fp8da-aoti-faster",
+        cors_origins=_csv(os.getenv("CORS_ORIGINS", "http://localhost:5173")),
+        data_dir=Path(os.getenv("DATA_DIR") or BACKEND_DIR / "data"),
+        mock_delay_seconds=float(os.getenv("MOCK_DELAY_SECONDS", "8")),
+        max_upload_mb=int(os.getenv("MAX_UPLOAD_MB", "10")),
+        video_duration_seconds=float(os.getenv("VIDEO_DURATION_SECONDS", "2")),
+    )
+
+
+settings = load_settings()

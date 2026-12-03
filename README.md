@@ -25,8 +25,8 @@ Zuri_V/
 ## Roadmap
 
 - [x] Phase 0: repo setup
-- [ ] Phase 1: prove the AI works (standalone script)
-- [ ] Phase 2: backend (FastAPI, jobs, providers, SQLite)
+- [x] Phase 1: prove the AI works (standalone script)
+- [x] Phase 2: backend (FastAPI, jobs, providers, SQLite)
 - [ ] Phase 3: frontend
 - [ ] Phase 4: deploy (HF Space + Vercel)
 - [ ] Phase 5: portfolio polish
