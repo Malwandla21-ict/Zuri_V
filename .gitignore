@@ -28,7 +28,8 @@ dist/
 *.tsbuildinfo
 npm-debug.log*
 
-# ---------- Editors / OS ----------
+# ---------- Editors / OS / tools ----------
+.claude/
 .vscode/
 .idea/
 .DS_Store

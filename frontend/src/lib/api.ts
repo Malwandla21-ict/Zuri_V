@@ -1,0 +1,106 @@
+/**
+ * Everything that talks to the backend lives here, so components never
+ * build URLs or parse responses themselves.
+ */
+
+// Set in the repo-root .env locally, and in Vercel's settings when deployed.
+const API_URL = (import.meta.env.VITE_API_URL ?? 'http://localhost:7860').replace(/\/+$/, '')
+
+export type JobStatus = 'queued' | 'running' | 'done' | 'failed'
+export type ErrorCode = 'quota_exceeded' | 'provider_error' | 'internal_error'
+
+// Mirrors JobOut in backend/app/schemas.py
+export interface Job {
+  id: string
+  status: JobStatus
+  prompt: string
+  provider: string
+  error_code: ErrorCode | null
+  error_message: string | null
+  image_url: string
+  video_url: string | null
+  created_at: string
+  updated_at: string
+}
+
+export interface Health {
+  status: 'ok'
+  provider: string
+}
+
+/** An error with a message that is safe to show to the user. */
+export class ApiError extends Error {
+  readonly status: number
+  constructor(message: string, status: number) {
+    super(message)
+    this.status = status
+  }
+}
+
+/** The backend returns relative media paths; turn them into full URLs. */
+export function mediaUrl(path: string): string {
+  return `${API_URL}${path}`
+}
+
+async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  let response: Response
+  try {
+    response = await fetch(`${API_URL}${path}`, init)
+  } catch {
+    // fetch only throws when the server can't be reached at all.
+    throw new ApiError("Can't reach the server. Is the backend running?", 0)
+  }
+
+  if (!response.ok) {
+    throw new ApiError(await readErrorMessage(response), response.status)
+  }
+  return (await response.json()) as T
+}
+
+/** FastAPI errors look like {"detail": "..."} or {"detail": [{msg: "..."}]}. */
+async function readErrorMessage(response: Response): Promise<string> {
+  try {
+    const body = await response.json()
+    if (typeof body.detail === 'string') return body.detail
+    if (Array.isArray(body.detail) && body.detail[0]?.msg) return body.detail[0].msg
+  } catch {
+    /* body wasn't JSON */
+  }
+  return `Request failed (${response.status}). Please try again.`
+}
+
+export function getHealth(): Promise<Health> {
+  return request<Health>('/api/health')
+}
+
+export function createJob(image: File, prompt: string): Promise<{ job_id: string; status: JobStatus }> {
+  const form = new FormData()
+  form.append('image', image)
+  form.append('prompt', prompt)
+  // Don't set Content-Type yourself: the browser adds the multipart boundary.
+  return request('/api/jobs', { method: 'POST', body: form })
+}
+
+export function getJob(id: string): Promise<Job> {
+  return request<Job>(`/api/jobs/${encodeURIComponent(id)}`)
+}
+
+export function listJobs(limit = 24): Promise<Job[]> {
+  return request<Job[]>(`/api/jobs?limit=${limit}`)
+}
+
+/**
+ * Download a video. A plain <a download> link is ignored by browsers when the
+ * file lives on another domain (our API), so we fetch it and save the bytes.
+ */
+export async function downloadVideo(job: Job): Promise<void> {
+  if (!job.video_url) return
+  const response = await fetch(mediaUrl(job.video_url))
+  if (!response.ok) throw new ApiError('Download failed. Please try again.', response.status)
+  const blobUrl = URL.createObjectURL(await response.blob())
+  const link = document.createElement('a')
+  link.href = blobUrl
+  link.download = `zuri-${job.id.slice(0, 8)}.mp4`
+  link.click()
+  URL.revokeObjectURL(blobUrl)
+}
