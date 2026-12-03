@@ -1,0 +1,12 @@
+# Store text files with Linux (LF) line endings in the repo.
+# Our backend runs in a Linux Docker container, where Windows (CRLF) endings can break scripts.
+* text=auto eol=lf
+
+# Binary files: never touch them
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.webp binary
+*.mp4 binary
+*.webm binary

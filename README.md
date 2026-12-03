@@ -1,0 +1,32 @@
+# Zuri_V
+
+Turn a single image into a short AI-generated video.
+
+> 🚧 Work in progress: built in phases as a learning and portfolio project.
+
+## Stack
+
+| Part     | Tech                                             | Hosting (free)        |
+| -------- | ------------------------------------------------ | --------------------- |
+| Frontend | React + Vite + TypeScript + Tailwind CSS         | Vercel                |
+| Backend  | Python + FastAPI + SQLite                        | Hugging Face Spaces (Docker) |
+| AI       | Wan 2.2 image-to-video Space via `gradio_client` | Hugging Face (ZeroGPU) |
+
+## Repo layout
+
+```
+Zuri_V/
+├── backend/    FastAPI API, job queue, swappable AI providers
+├── frontend/   React single-page app
+├── .env.example  template for local secrets (copy to .env)
+└── README.md
+```
+
+## Roadmap
+
+- [x] Phase 0: repo setup
+- [ ] Phase 1: prove the AI works (standalone script)
+- [ ] Phase 2: backend (FastAPI, jobs, providers, SQLite)
+- [ ] Phase 3: frontend
+- [ ] Phase 4: deploy (HF Space + Vercel)
+- [ ] Phase 5: portfolio polish
