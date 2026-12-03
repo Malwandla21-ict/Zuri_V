@@ -22,6 +22,32 @@ Zuri_V/
 └── README.md
 ```
 
+## Run it
+
+Double-click `start-zuri.bat` in the project folder. It opens two windows: the backend and the frontend.
+On this PC, open http://localhost:5173. Close both windows to stop.
+
+### On your phone (same Wi-Fi)
+
+1. Run `start-zuri.bat`. In the frontend window, find the line `Network: http://192.168.x.x:5173/`.
+2. Open that address on your phone, connected to the same Wi-Fi as the PC.
+
+The first time, Windows Firewall asks whether to allow Node.js. Allow it on **private networks**
+only, and make sure your home Wi-Fi is set to *Private* in Windows network settings.
+
+How it works: the phone only talks to the frontend dev server, which forwards `/api` and `/media`
+requests to the backend on the PC (`server.proxy` in `frontend/vite.config.ts`). The backend
+itself is never reachable from the network, so API keys in `.env` stay on the PC.
+
+Anyone on the same Wi-Fi could open the app too, so only do this on a network you trust
+(home, not a café).
+
+### On your phone, away from home
+
+Install [Tailscale](https://tailscale.com) (free for personal use) on the PC and the phone and
+sign in to the same account on both. Then open `http://<pc-name>:5173` on the phone from
+anywhere. The connection is private to your devices; nothing is exposed to the internet.
+
 ## Deploy
 
 Backend to a Hugging Face Docker Space, frontend to Vercel: see [docs/DEPLOY.md](docs/DEPLOY.md).

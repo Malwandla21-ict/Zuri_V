@@ -31,15 +31,20 @@ npm run dev
 
 Open http://localhost:5173.
 
-The API address comes from `VITE_API_URL` in the **repo-root** `.env`
-(`vite.config.ts` sets `envDir: '..'`). Only `VITE_*` variables reach the browser,
-so secrets like `HF_TOKEN` are never bundled.
+In development the app calls `/api/...` on its own address, and the dev server forwards those
+requests to the backend (`server.proxy` in `vite.config.ts`, target `http://localhost:7860`,
+override with `API_PROXY_TARGET`). That's what lets a phone on the same Wi-Fi use it:
+`npm run phone` serves the app on the local network.
+
+A production build (e.g. on Vercel) calls `VITE_API_URL` directly. Only `VITE_*` variables
+reach the browser, so secrets like `HF_TOKEN` and `XAI_API_KEY` are never bundled.
 
 ## Scripts
 
 | Command           | What it does                               |
 | ----------------- | ------------------------------------------ |
 | `npm run dev`     | dev server with hot reload                 |
+| `npm run phone`   | same, also reachable from your phone on the local network |
 | `npm run build`   | type-check (`tsc`) + production build      |
 | `npm run lint`    | lint with oxlint                           |
 | `npm run preview` | serve the production build locally         |

@@ -3,8 +3,10 @@
  * build URLs or parse responses themselves.
  */
 
-// Set in the repo-root .env locally, and in Vercel's settings when deployed.
-const API_URL = (import.meta.env.VITE_API_URL ?? 'http://localhost:7860').replace(/\/+$/, '')
+// In development, API calls go to the page's own address and the Vite dev server
+// forwards them to the backend (see vite.config.ts). That's what lets a phone on
+// the same network use the app. A production build calls VITE_API_URL directly.
+const API_URL = import.meta.env.DEV ? '' : (import.meta.env.VITE_API_URL ?? '').replace(/\/+$/, '')
 
 export type JobStatus = 'queued' | 'running' | 'done' | 'failed'
 export type ErrorCode = 'quota_exceeded' | 'content_blocked' | 'provider_error' | 'internal_error'
