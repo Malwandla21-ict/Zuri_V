@@ -15,6 +15,8 @@ class JobOut(BaseModel):
     status: JobStatus
     prompt: str
     provider: str
+    duration_seconds: float
+    seed: int | None = None
     error_code: str | None = None
     error_message: str | None = None
     # Relative URLs, e.g. "/media/videos/abc.mp4". The frontend adds the API's base URL.
@@ -30,6 +32,8 @@ class JobOut(BaseModel):
             status=row["status"],
             prompt=row["prompt"],
             provider=row["provider"],
+            duration_seconds=row["duration_seconds"],
+            seed=row["seed"],
             error_code=row["error_code"],
             error_message=row["error_message"],
             image_url=f"/media/uploads/{row['image_filename']}",

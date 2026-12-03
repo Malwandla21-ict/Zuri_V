@@ -2,7 +2,7 @@
 
 Turn a single image into a short AI-generated video.
 
-> 🚧 Work in progress: built in phases as a learning and portfolio project.
+Work in progress, built in phases as a learning and portfolio project.
 
 ## Stack
 

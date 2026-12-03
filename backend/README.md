@@ -63,7 +63,7 @@ Set `AI_PROVIDER` in `.env`:
 python -m pytest
 ```
 
-## ⚠️ Storage on free Hugging Face Spaces
+## Storage on free Hugging Face Spaces
 
 Free Spaces have no persistent disk: the SQLite history, uploads and videos are
 **wiped whenever the Space restarts or goes to sleep**. That's fine for a demo.

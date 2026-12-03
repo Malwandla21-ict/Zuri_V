@@ -8,7 +8,16 @@ To add a provider later (e.g. "fal"):
 """
 
 from ..config import Settings
-from .base import ProviderError, QuotaExceededError, VideoProvider
+from .base import (
+    MAX_DURATION_SECONDS,
+    MAX_SEED,
+    MIN_DURATION_SECONDS,
+    GenerationOptions,
+    GenerationResult,
+    ProviderError,
+    QuotaExceededError,
+    VideoProvider,
+)
 
 AVAILABLE_PROVIDERS = ("mock", "hf_space")
 
@@ -23,12 +32,19 @@ def get_provider(settings: Settings) -> VideoProvider:
         # Imported here so the mock provider works even without gradio_client installed.
         from .hf_space import HFSpaceProvider
 
-        return HFSpaceProvider(
-            space_id=settings.hf_space_id,
-            token=settings.hf_token,
-            duration_seconds=settings.video_duration_seconds,
-        )
+        return HFSpaceProvider(space_id=settings.hf_space_id, token=settings.hf_token)
     raise ValueError(f"Unknown AI_PROVIDER '{name}'. Choose one of: {', '.join(AVAILABLE_PROVIDERS)}")
 
 
-__all__ = ["get_provider", "VideoProvider", "ProviderError", "QuotaExceededError", "AVAILABLE_PROVIDERS"]
+__all__ = [
+    "AVAILABLE_PROVIDERS",
+    "MAX_DURATION_SECONDS",
+    "MAX_SEED",
+    "MIN_DURATION_SECONDS",
+    "GenerationOptions",
+    "GenerationResult",
+    "ProviderError",
+    "QuotaExceededError",
+    "VideoProvider",
+    "get_provider",
+]

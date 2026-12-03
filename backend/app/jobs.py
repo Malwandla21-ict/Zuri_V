@@ -11,7 +11,7 @@ import threading
 
 from . import db
 from .config import settings
-from .providers import ProviderError, VideoProvider
+from .providers import GenerationOptions, ProviderError, VideoProvider
 
 log = logging.getLogger(__name__)
 
@@ -31,9 +31,10 @@ def run_job(job_id: str, provider: VideoProvider) -> None:
         image_path = settings.uploads_dir / job["image_filename"]
         video_filename = f"{job_id}.mp4"
         output_path = settings.videos_dir / video_filename
+        options = GenerationOptions(duration_seconds=job["duration_seconds"], seed=job["seed"])
 
         try:
-            provider.generate(image_path, job["prompt"], output_path)
+            result = provider.generate(image_path, job["prompt"], output_path, options)
         except ProviderError as exc:
             # Expected failures (quota, Space down...): the message is already user-friendly.
             log.info("Job %s failed (%s): %s", job_id, exc.code, exc)
@@ -50,5 +51,5 @@ def run_job(job_id: str, provider: VideoProvider) -> None:
             )
             return
 
-        db.update_job(job_id, status="done", video_filename=video_filename)
+        db.update_job(job_id, status="done", video_filename=video_filename, seed=result.seed)
         log.info("Job %s done", job_id)

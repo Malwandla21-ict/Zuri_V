@@ -15,6 +15,8 @@ export interface Job {
   status: JobStatus
   prompt: string
   provider: string
+  duration_seconds: number
+  seed: number | null
   error_code: ErrorCode | null
   error_message: string | null
   image_url: string
@@ -73,10 +75,21 @@ export function getHealth(): Promise<Health> {
   return request<Health>('/api/health')
 }
 
-export function createJob(image: File, prompt: string): Promise<{ job_id: string; status: JobStatus }> {
+export interface JobSettings {
+  durationSeconds: number
+  seed: number | null // null = random
+}
+
+export function createJob(
+  image: File,
+  prompt: string,
+  settings: JobSettings,
+): Promise<{ job_id: string; status: JobStatus }> {
   const form = new FormData()
   form.append('image', image)
   form.append('prompt', prompt)
+  form.append('duration_seconds', String(settings.durationSeconds))
+  if (settings.seed !== null) form.append('seed', String(settings.seed))
   // Don't set Content-Type yourself: the browser adds the multipart boundary.
   return request('/api/jobs', { method: 'POST', body: form })
 }

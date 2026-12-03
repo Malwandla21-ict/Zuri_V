@@ -10,7 +10,7 @@ from pathlib import Path
 
 from gradio_client import Client, handle_file
 
-from .base import ProviderError, QuotaExceededError, VideoProvider
+from .base import GenerationOptions, GenerationResult, ProviderError, QuotaExceededError, VideoProvider
 
 log = logging.getLogger(__name__)
 
@@ -21,14 +21,19 @@ BUSY_PHRASES = ("no gpu", "gpu is not available", "queue is full", "too many req
 class HFSpaceProvider(VideoProvider):
     name = "hf_space"
 
-    def __init__(self, space_id: str, token: str | None, duration_seconds: float = 2.0) -> None:
+    # Fixed on purpose: this Space's fast "Lightning" setup is tuned for ~6 steps
+    # and guidance 1. Raising them mostly burns quota without better results.
+    STEPS = 6
+
+    def __init__(self, space_id: str, token: str | None) -> None:
         if not token:
             raise ProviderError("HF_TOKEN is not set, so the hf_space provider can't run.")
         self.space_id = space_id
         self.token = token
-        self.duration_seconds = duration_seconds
 
-    def generate(self, image_path: Path, prompt: str, output_path: Path) -> None:
+    def generate(
+        self, image_path: Path, prompt: str, output_path: Path, options: GenerationOptions
+    ) -> GenerationResult:
         try:
             # A fresh client per job: generation takes minutes, and a long-lived
             # connection to a Space that went to sleep can go stale.
@@ -41,12 +46,13 @@ class HFSpaceProvider(VideoProvider):
             ) from exc
 
         try:
-            video, _seed = client.predict(
+            video, used_seed = client.predict(
                 input_image=handle_file(str(image_path)),
                 prompt=prompt,
-                steps=6,
-                duration_seconds=self.duration_seconds,
-                randomize_seed=True,
+                steps=self.STEPS,
+                duration_seconds=options.duration_seconds,
+                seed=options.seed if options.seed is not None else 0,
+                randomize_seed=options.seed is None,
                 api_name="/generate_video",
             )
         except Exception as exc:
@@ -57,6 +63,7 @@ class HFSpaceProvider(VideoProvider):
         if not video_path or not Path(video_path).is_file():
             raise ProviderError("The AI service finished but didn't return a video. Please try again.")
         shutil.copy(video_path, output_path)
+        return GenerationResult(seed=int(used_seed) if used_seed is not None else options.seed)
 
     @staticmethod
     def _friendly_error(exc: Exception) -> ProviderError:

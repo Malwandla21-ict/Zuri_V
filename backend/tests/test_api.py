@@ -4,11 +4,19 @@ Run from backend/:  python -m pytest
 """
 
 
-def create(client, png, prompt="the cat turns its head"):
+import dataclasses
+import sqlite3
+
+import pytest
+
+from app import db
+
+
+def create(client, png, prompt="the cat turns its head", **extra):
     return client.post(
         "/api/jobs",
         files={"image": ("cat.png", png, "image/png")},
-        data={"prompt": prompt},
+        data={"prompt": prompt, **extra},
     )
 
 
@@ -93,3 +101,49 @@ def test_database_file_is_not_downloadable(client):
 def test_cors_allows_the_frontend(client):
     response = client.get("/api/health", headers={"Origin": "http://localhost:5173"})
     assert response.headers["access-control-allow-origin"] == "http://localhost:5173"
+
+
+# ---------- Advanced settings: duration + seed ----------
+
+
+def test_defaults_when_no_settings_sent(client, png):
+    job_id = create(client, png).json()["job_id"]
+    job = client.get(f"/api/jobs/{job_id}").json()
+    assert job["duration_seconds"] == 2.0  # VIDEO_DURATION_SECONDS default
+    assert isinstance(job["seed"], int)  # a random seed was picked and recorded
+
+
+def test_duration_and_seed_are_stored_and_returned(client, png):
+    job_id = create(client, png, duration_seconds="4.5", seed="12345").json()["job_id"]
+    job = client.get(f"/api/jobs/{job_id}").json()
+    assert job["duration_seconds"] == 4.5
+    assert job["seed"] == 12345
+
+
+@pytest.mark.parametrize(
+    "field,value",
+    [("duration_seconds", "0.5"), ("duration_seconds", "6"), ("seed", "-1"), ("seed", "2147483648")],
+)
+def test_out_of_range_settings_are_rejected(client, png, field, value):
+    assert create(client, png, **{field: value}).status_code == 422
+
+
+def test_migration_adds_new_columns_to_an_old_database(tmp_path, monkeypatch):
+    # Build a database with the original (Phase 2) table: no duration_seconds / seed.
+    old_db = tmp_path / "zuri.db"
+    with sqlite3.connect(old_db) as conn:
+        conn.execute(
+            "CREATE TABLE jobs (id TEXT PRIMARY KEY, status TEXT NOT NULL, prompt TEXT NOT NULL, "
+            "provider TEXT NOT NULL, image_filename TEXT NOT NULL, video_filename TEXT, error_code TEXT, "
+            "error_message TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL)"
+        )
+        conn.execute(
+            "INSERT INTO jobs VALUES ('old', 'done', 'p', 'mock', 'old.png', 'old.mp4', NULL, NULL, 't', 't')"
+        )
+
+    monkeypatch.setattr(db, "settings", dataclasses.replace(db.settings, data_dir=tmp_path))
+    db.init_db()
+
+    job = db.get_job("old")
+    assert job["duration_seconds"] == 2.0  # filled in by the column default
+    assert job["seed"] is None

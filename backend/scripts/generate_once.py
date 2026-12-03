@@ -5,7 +5,7 @@ Sends ONE image + prompt to a Wan 2.2 image-to-video Hugging Face Space
 and saves the resulting video to disk. No web server, no database: just
 the smallest possible test that the AI connection works.
 
-⚠️  Each run uses real GPU quota (about 1 of your ~3 free runs a day).
+Note: each run uses real GPU quota (about 1 of your ~3 free runs a day).
 
 Usage (from the backend/ folder, with the venv active):
     python scripts/generate_once.py path/to/image.jpg "the cat slowly turns its head"
@@ -57,24 +57,24 @@ def main() -> int:
     args = parse_args()
 
     if not args.image.is_file():
-        print(f"❌ Image not found: {args.image}")
+        print(f"Error: image not found: {args.image}")
         return 1
 
     token = os.getenv("HF_TOKEN")
     if not token or token.startswith("hf_your_token"):
-        print("❌ HF_TOKEN is missing. Put your Hugging Face read token in the .env file.")
+        print("Error: HF_TOKEN is missing. Put your Hugging Face read token in the .env file.")
         return 1
 
     space_id = os.getenv("HF_SPACE_ID") or DEFAULT_SPACE
 
     # 1. Connect to the Space. Passing the token makes the GPU time count
     #    against YOUR free quota instead of the much smaller anonymous one.
-    print(f"🔌 Connecting to {space_id} ...")
+    print(f"Connecting to {space_id} ...")
     client = Client(space_id, token=token, verbose=False)
 
     # 2. Call the endpoint we found with client.view_api().
     #    handle_file() uploads the local image so the Space can read it.
-    print(f"🎬 Generating a {args.duration}s video (this can take 1-5 minutes, plus queue time)...")
+    print(f"Generating a {args.duration}s video (this can take 1-5 minutes, plus queue time)...")
     started = time.time()
     try:
         result = client.predict(
@@ -88,10 +88,10 @@ def main() -> int:
     except Exception as exc:  # gradio_client raises AppError and others
         message = str(exc)
         if is_quota_error(message):
-            print("⏳ Your free Hugging Face GPU quota is used up for now.")
+            print("Your free Hugging Face GPU quota is used up for now.")
             print("   It refills over time (roughly daily). Try again later.")
         else:
-            print(f"❌ Generation failed: {message}")
+            print(f"Error: generation failed: {message}")
         return 1
 
     elapsed = time.time() - started
@@ -106,8 +106,8 @@ def main() -> int:
     destination = OUTPUT_DIR / f"{args.image.stem}_{int(time.time())}.mp4"
     shutil.copy(video_path, destination)
 
-    print(f"✅ Done in {elapsed:.0f}s (seed {int(seed)})")
-    print(f"📁 Saved to: {destination}")
+    print(f"Done in {elapsed:.0f}s (seed {int(seed)})")
+    print(f"Saved to: {destination}")
     return 0
 
 

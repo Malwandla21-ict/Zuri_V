@@ -23,6 +23,8 @@ CREATE TABLE IF NOT EXISTS jobs (
     provider        TEXT NOT NULL,
     image_filename  TEXT NOT NULL,
     video_filename  TEXT,
+    duration_seconds REAL NOT NULL DEFAULT 2.0,
+    seed            INTEGER,                -- requested seed, then the seed actually used
     error_code      TEXT,                   -- quota_exceeded | provider_error | internal_error
     error_message   TEXT,
     created_at      TEXT NOT NULL,
@@ -30,6 +32,13 @@ CREATE TABLE IF NOT EXISTS jobs (
 );
 CREATE INDEX IF NOT EXISTS idx_jobs_created_at ON jobs (created_at DESC);
 """
+
+# Columns added after the first release. A database created by an older version
+# won't have them, so init_db() adds whichever are missing (a tiny "migration").
+ADDED_COLUMNS = {
+    "duration_seconds": "REAL NOT NULL DEFAULT 2.0",
+    "seed": "INTEGER",
+}
 
 
 def _now() -> str:
@@ -55,6 +64,10 @@ def init_db() -> None:
     settings.data_dir.mkdir(parents=True, exist_ok=True)
     with connect() as conn:
         conn.executescript(SCHEMA)
+        existing = {row["name"] for row in conn.execute("PRAGMA table_info(jobs)")}
+        for column, definition in ADDED_COLUMNS.items():
+            if column not in existing:
+                conn.execute(f"ALTER TABLE jobs ADD COLUMN {column} {definition}")
         # Jobs that were in progress when the server stopped will never finish.
         conn.execute(
             "UPDATE jobs SET status = 'failed', error_code = 'internal_error', "
@@ -64,21 +77,28 @@ def init_db() -> None:
         )
 
 
-def create_job(prompt: str, provider: str, image_filename: str, job_id: str | None = None) -> dict[str, Any]:
+def create_job(
+    prompt: str,
+    provider: str,
+    image_filename: str,
+    duration_seconds: float,
+    seed: int | None = None,
+    job_id: str | None = None,
+) -> dict[str, Any]:
     job_id = job_id or uuid.uuid4().hex
     now = _now()
     with connect() as conn:
         conn.execute(
-            "INSERT INTO jobs (id, status, prompt, provider, image_filename, created_at, updated_at) "
-            "VALUES (?, 'queued', ?, ?, ?, ?, ?)",
-            (job_id, prompt, provider, image_filename, now, now),
+            "INSERT INTO jobs (id, status, prompt, provider, image_filename, duration_seconds, seed, "
+            "created_at, updated_at) VALUES (?, 'queued', ?, ?, ?, ?, ?, ?, ?)",
+            (job_id, prompt, provider, image_filename, duration_seconds, seed, now, now),
         )
     return get_job(job_id)  # type: ignore[return-value]
 
 
 def update_job(job_id: str, **fields: Any) -> None:
     # Only allow known columns, so a typo can't turn into bad SQL.
-    allowed = {"status", "video_filename", "error_code", "error_message"}
+    allowed = {"status", "video_filename", "error_code", "error_message", "seed"}
     unknown = set(fields) - allowed
     if unknown:
         raise ValueError(f"Unknown job fields: {unknown}")

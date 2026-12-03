@@ -18,7 +18,7 @@ from fastapi.staticfiles import StaticFiles
 from . import db
 from .config import settings
 from .jobs import run_job
-from .providers import get_provider
+from .providers import MAX_DURATION_SECONDS, MAX_SEED, MIN_DURATION_SECONDS, get_provider
 from .schemas import Health, JobCreated, JobOut
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
@@ -84,6 +84,15 @@ async def create_job(
     background_tasks: BackgroundTasks,
     image: UploadFile = File(..., description="JPEG, PNG or WebP image"),
     prompt: str = Form(..., description="Describe the motion you want", max_length=MAX_PROMPT_LENGTH),
+    duration_seconds: float | None = Form(
+        None,
+        ge=MIN_DURATION_SECONDS,
+        le=MAX_DURATION_SECONDS,
+        description="Video length in seconds. Longer uses more GPU quota. Defaults to VIDEO_DURATION_SECONDS.",
+    ),
+    seed: int | None = Form(
+        None, ge=0, le=MAX_SEED, description="Reuse a seed to reproduce a result. Leave empty for random."
+    ),
 ) -> JobCreated:
     prompt = prompt.strip()
     if not prompt:
@@ -100,7 +109,14 @@ async def create_job(
     await _save_upload(image, settings.uploads_dir / image_filename)
 
     provider = request.app.state.provider
-    db.create_job(prompt=prompt, provider=provider.name, image_filename=image_filename, job_id=job_id)
+    db.create_job(
+        prompt=prompt,
+        provider=provider.name,
+        image_filename=image_filename,
+        duration_seconds=duration_seconds or settings.video_duration_seconds,
+        seed=seed,
+        job_id=job_id,
+    )
 
     # FastAPI runs this AFTER sending the response, in a worker thread.
     background_tasks.add_task(run_job, job_id, provider)

@@ -8,16 +8,15 @@ React + Vite + TypeScript + Tailwind CSS single-page app.
 src/
 ├── App.tsx                 page layout + form/job state
 ├── lib/api.ts              every call to the backend (types mirror backend schemas)
+├── lib/estimate.ts         output size + GPU quota estimate (ported from the Space's app.py)
 ├── lib/format.ts           "5 minutes ago" formatting
 ├── hooks/useJobPolling.ts  polls GET /api/jobs/{id} every 3 s until done/failed
-├── hooks/useElapsed.ts     ticking elapsed-time counter
 └── components/
-    ├── Header.tsx          logo + provider badge (demo / live / offline)
+    ├── Header.tsx          app name + which provider the API is using
     ├── ImageDropzone.tsx   drag-and-drop upload with preview and validation
-    ├── PromptInput.tsx     prompt box, counter, suggestion chips
-    ├── JobStage.tsx        empty → progress → video player / friendly error
-    ├── HistoryGrid.tsx     past generations (hover to play)
-    └── icons.tsx           inline SVG icons
+    ├── SettingsPanel.tsx   video length (1–5 s) and seed
+    ├── JobStage.tsx        placeholder → progress → video / error
+    └── HistoryGrid.tsx     past generations
 ```
 
 ## Run locally
