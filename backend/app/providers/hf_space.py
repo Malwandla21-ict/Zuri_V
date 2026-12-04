@@ -28,6 +28,7 @@ BUSY_PHRASES = ("no gpu", "gpu is not available", "queue is full", "too many req
 
 class HFSpaceProvider(VideoProvider):
     name = "hf_space"
+    label = "Wan 2.2 on Hugging Face"
     # The Space accepts 0.5-5 s; below 1 s isn't useful.
     capabilities = Capabilities(
         min_duration=1,

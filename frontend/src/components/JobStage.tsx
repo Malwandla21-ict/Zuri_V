@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode, type Ref } from 'react'
-import { downloadResult, mediaUrl, resultUrl, type Capabilities, type ImageEditCapabilities, type Job } from '../lib/api'
+import { downloadResult, mediaUrl, resultUrl, type Job, type Provider } from '../lib/api'
 import { formatBytes, formatClock } from '../lib/format'
 import { card, cardHeading, primaryButton, secondaryButton } from '../lib/ui'
 import { FieldError } from './FieldError'
@@ -13,12 +13,12 @@ interface Props {
   /** The file being uploaded, shown while submitting. */
   uploadFile: File | null
   connectionLost: boolean
-  caps: Capabilities | null
-  editCaps: ImageEditCapabilities | null
-  providerName: string | null
+  /** The providers on offer, to look up what made each job (its quality names, sound, seeds). */
+  providers: Provider[]
   /** The form's mode, for the empty placeholder. */
   mode: Mode
-  onReuseSeed: (seed: number) => void
+  /** Make another video with this job's model and seed. */
+  onReuseSeed: (job: Job) => void
   /** Use an edited image as the photo for a new video. */
   onAnimate: (job: Job) => Promise<void>
 }
@@ -54,13 +54,12 @@ function StageContent({
   submitting,
   uploadFile,
   connectionLost,
-  caps,
-  editCaps,
-  providerName,
+  providers,
   mode,
   onReuseSeed,
   onAnimate,
 }: Omit<Props, 'ref'>) {
+  const jobProvider = job ? providers.find((p) => p.id === job.provider) : undefined
   if (submitting) {
     return (
       <CenteredBox>
@@ -88,21 +87,23 @@ function StageContent({
     return (
       <ImageResult
         job={job}
-        qualityLabel={editCaps?.qualities.find((q) => q.id === job.quality)?.label.split(' · ')[0] ?? job.quality}
+        qualityLabel={
+          jobProvider?.image_edit?.qualities.find((q) => q.id === job.quality)?.label.split(' · ')[0] ?? job.quality
+        }
         onAnimate={onAnimate}
       />
     )
   }
   if (job.status === 'done') {
-    // Seeds and sound only apply to videos made by the provider that's active now.
-    const sameProvider = job.provider === providerName
+    // A provider that's no longer on offer: play the video, but no seed reuse.
+    const caps = jobProvider?.capabilities
     return (
       <Result
         job={job}
         qualityLabel={caps?.qualities.find((q) => q.id === job.quality)?.label ?? job.quality}
-        hasAudio={sameProvider && !!caps?.has_audio}
-        canReuseSeed={sameProvider && !!caps?.supports_seed}
-        onReuseSeed={onReuseSeed}
+        hasAudio={!!caps?.has_audio}
+        canReuseSeed={!!caps?.supports_seed}
+        onReuseSeed={() => onReuseSeed(job)}
       />
     )
   }

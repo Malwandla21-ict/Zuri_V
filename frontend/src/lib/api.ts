@@ -41,7 +41,7 @@ export interface QualityOption {
   usd_per_image: number | null
 }
 
-/** What the active provider supports. Mirrors CapabilitiesOut in backend/app/schemas.py */
+/** What a provider supports for videos. Mirrors CapabilitiesOut in backend/app/schemas.py */
 export interface Capabilities {
   min_duration: number
   max_duration: number
@@ -53,7 +53,7 @@ export interface Capabilities {
   qualities: QualityOption[]
 }
 
-/** What the active provider's image editor supports. Mirrors ImageEditCapabilitiesOut. */
+/** What a provider's image editor supports. Mirrors ImageEditCapabilitiesOut. */
 export interface ImageEditCapabilities {
   cost_basis: 'free' | 'usd'
   qualities: QualityOption[]
@@ -61,12 +61,21 @@ export interface ImageEditCapabilities {
   min_pixels: number
 }
 
+/** One AI service the user can pick in the Model menu. Mirrors ProviderOut. */
+export interface Provider {
+  id: string
+  label: string
+  capabilities: Capabilities
+  /** null when this provider can't edit images. */
+  image_edit: ImageEditCapabilities | null
+}
+
 export interface Health {
   status: 'ok'
+  /** The provider selected by default (AI_PROVIDER in .env). */
   provider: string
-  capabilities: Capabilities
-  /** null when the active provider can't edit images. */
-  image_edit: ImageEditCapabilities | null
+  /** Every provider on offer, the default first. */
+  providers: Provider[]
 }
 
 /** An error with a message that is safe to show to the user. */
@@ -115,6 +124,7 @@ export function getHealth(): Promise<Health> {
 }
 
 export interface JobSettings {
+  provider: string
   durationSeconds: number
   seed: number | null // null = random (or not supported)
   quality: string | null
@@ -128,6 +138,7 @@ export function createJob(
   const form = new FormData()
   form.append('image', image)
   form.append('prompt', prompt)
+  form.append('provider', settings.provider)
   form.append('duration_seconds', String(settings.durationSeconds))
   if (settings.seed !== null) form.append('seed', String(settings.seed))
   if (settings.quality !== null) form.append('quality', settings.quality)
@@ -136,10 +147,16 @@ export function createJob(
 }
 
 /** Start an image edit. Poll it with getJob() like a video job. */
-export function createEdit(image: File, prompt: string, quality: string | null): Promise<{ job_id: string; status: JobStatus }> {
+export function createEdit(
+  image: File,
+  prompt: string,
+  provider: string,
+  quality: string | null,
+): Promise<{ job_id: string; status: JobStatus }> {
   const form = new FormData()
   form.append('image', image)
   form.append('prompt', prompt)
+  form.append('provider', provider)
   if (quality !== null) form.append('quality', quality)
   return request('/api/edits', { method: 'POST', body: form })
 }

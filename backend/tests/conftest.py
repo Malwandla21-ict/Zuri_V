@@ -12,6 +12,10 @@ os.environ["DATA_DIR"] = tempfile.mkdtemp(prefix="zuri_test_")
 os.environ["CORS_ORIGINS"] = "http://localhost:5173"
 os.environ["CORS_ORIGIN_REGEX"] = r"https://zuri-v(-[a-z0-9-]+)?\.vercel\.app"
 os.environ["MAX_UPLOAD_MB"] = "1"
+# Ignore any real keys in the repo's .env, so tests only ever offer the mock provider.
+os.environ["HF_TOKEN"] = ""
+os.environ["XAI_API_KEY"] = ""
+os.environ["PROVIDERS"] = ""
 
 import pytest  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402

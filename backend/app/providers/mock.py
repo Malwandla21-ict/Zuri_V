@@ -35,6 +35,7 @@ PROGRESS_STEPS = 4
 
 class MockProvider(VideoProvider):
     name = "mock"
+    label = "Mock provider (sample video)"
     capabilities = Capabilities(
         min_duration=1,
         max_duration=15,

@@ -10,6 +10,9 @@ import sqlite3
 import pytest
 
 from app import db
+from app.config import settings
+from app.providers import Capabilities, ProviderEntry, ProviderError, load_providers
+from app.providers.mock import MockProvider
 
 
 def create(client, png, prompt="the cat turns its head", **extra):
@@ -25,9 +28,12 @@ def test_health_reports_mock_provider(client):
     assert response.status_code == 200
     body = response.json()
     assert body["provider"] == "mock"
-    assert body["capabilities"]["max_duration"] == 15
-    assert body["capabilities"]["supports_seed"] is True
-    assert body["capabilities"]["qualities"] == []
+    [mock] = body["providers"]  # no keys in the tests, so mock is the only one offered
+    assert mock["id"] == "mock"
+    assert mock["label"] == "Mock provider (sample video)"
+    assert mock["capabilities"]["max_duration"] == 15
+    assert mock["capabilities"]["supports_seed"] is True
+    assert mock["capabilities"]["qualities"] == []
 
 
 def test_job_lifecycle_ends_with_a_playable_video(client, png):
@@ -195,7 +201,7 @@ def edit(client, png, prompt="make it an oil painting", **extra):
 
 
 def test_health_offers_image_editing(client):
-    image_edit = client.get("/api/health").json()["image_edit"]
+    image_edit = client.get("/api/health").json()["providers"][0]["image_edit"]
     assert image_edit == {"cost_basis": "free", "qualities": [], "min_pixels": 512}
 
 
@@ -243,13 +249,81 @@ def test_bad_edit_requests_are_rejected(client, files, data, code):
     assert client.post("/api/edits", files=files, data=data).status_code == code
 
 
-def test_edit_is_refused_when_the_provider_cant_edit(client, png):
-    editor = client.app.state.image_editor
-    client.app.state.image_editor = None  # like AI_PROVIDER=hf_space
-    try:
-        assert client.get("/api/health").json()["image_edit"] is None
-        response = edit(client, png)
-        assert response.status_code == 400
-        assert "can't edit images" in response.json()["detail"]
-    finally:
-        client.app.state.image_editor = editor
+class VideoOnlyProvider(MockProvider):
+    """A second provider for the switching tests: up to 5 s, no seeds, can't edit images."""
+
+    name = "video_only"
+    label = "Video only"
+    capabilities = Capabilities(
+        min_duration=1, max_duration=5, duration_step=1, default_duration=3, supports_seed=False, has_audio=False,
+        cost_basis="free",
+    )
+
+
+@pytest.fixture
+def two_providers(client):
+    providers = client.app.state.providers
+    client.app.state.providers = {**providers, "video_only": ProviderEntry(VideoOnlyProvider(delay_seconds=0), None)}
+    yield client
+    client.app.state.providers = providers
+
+
+def test_health_lists_every_provider_with_the_default_first(two_providers):
+    body = two_providers.get("/api/health").json()
+    assert [p["id"] for p in body["providers"]] == ["mock", "video_only"]
+    video_only = body["providers"][1]
+    assert video_only["label"] == "Video only"
+    assert video_only["capabilities"]["max_duration"] == 5
+    assert video_only["image_edit"] is None
+
+
+def test_a_job_can_pick_its_provider(two_providers, png):
+    job_id = create(two_providers, png, provider="video_only").json()["job_id"]
+    job = two_providers.get(f"/api/jobs/{job_id}").json()
+    assert job["status"] == "done"
+    assert job["provider"] == "video_only"
+    assert job["duration_seconds"] == 3  # that provider's default, not mock's
+
+
+def test_a_job_is_checked_against_its_own_provider(two_providers, png):
+    assert create(two_providers, png, duration_seconds="10").status_code == 202  # fine for mock
+    response = create(two_providers, png, duration_seconds="10", provider="video_only")
+    assert response.status_code == 422
+    assert "between 1 and 5" in response.json()["detail"]
+    assert create(two_providers, png, seed="7", provider="video_only").status_code == 422
+
+
+def test_unknown_provider_is_rejected(client, png):
+    response = create(client, png, provider="sora")
+    assert response.status_code == 422
+    assert "Unknown model 'sora'" in response.json()["detail"]
+    assert edit(client, png, provider="sora").status_code == 422
+
+
+def test_edit_is_refused_when_the_provider_cant_edit(two_providers, png):
+    response = edit(two_providers, png, provider="video_only")
+    assert response.status_code == 400
+    assert response.json()["detail"] == "Video only can't edit images. Pick another model."
+
+
+def test_providers_without_a_key_are_left_out():
+    offered = load_providers(dataclasses.replace(settings, ai_provider="mock", providers=[]))
+    assert list(offered) == ["mock"]  # hf_space and xai have no keys in the tests
+
+
+def test_offered_providers_need_their_keys():
+    with pytest.raises(ProviderError, match="XAI_API_KEY"):
+        load_providers(dataclasses.replace(settings, ai_provider="mock", providers=["mock", "xai"]))
+    with pytest.raises(ProviderError, match="XAI_API_KEY"):
+        load_providers(dataclasses.replace(settings, ai_provider="xai", providers=[]))
+
+
+def test_default_provider_must_be_offered():
+    with pytest.raises(ValueError, match="isn't in PROVIDERS"):
+        load_providers(dataclasses.replace(settings, ai_provider="xai", providers=["mock"]))
+
+
+def test_providers_with_keys_are_offered():
+    offered = load_providers(dataclasses.replace(settings, ai_provider="mock", providers=[], xai_api_key="test-key"))
+    assert list(offered) == ["mock", "xai"]
+    assert offered["xai"].editor is not None

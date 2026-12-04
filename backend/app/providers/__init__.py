@@ -1,13 +1,22 @@
 """
-Provider registry: picks the AI service based on the AI_PROVIDER env var.
+Provider registry: builds every AI service the app offers, so people can switch
+between them in the UI (the "Model" picker).
+
+Which services are offered:
+  - PROVIDERS in .env (e.g. "mock,xai") lists them explicitly; each must work.
+  - Without PROVIDERS, every service that's set up is offered: mock always,
+    hf_space when HF_TOKEN is set, xai when XAI_API_KEY is set.
+AI_PROVIDER is the one selected by default and must be among them.
 
 To add a provider later:
   1. create providers/<name>.py with a class that extends VideoProvider
-  2. add a branch for it in get_provider() below
-  3. set AI_PROVIDER=<name>
+  2. add a branch for it in create_provider() below and its name to AVAILABLE_PROVIDERS
 If the service can also edit images, add an ImageEditor class and a branch in
-get_image_editor(). Providers without one simply don't offer the Edit mode.
+create_image_editor(). Providers without one simply aren't offered in Edit mode.
 """
+
+import logging
+from dataclasses import dataclass
 
 from ..config import Settings
 from .base import (
@@ -26,12 +35,25 @@ from .base import (
     VideoProvider,
 )
 
+log = logging.getLogger(__name__)
+
 AVAILABLE_PROVIDERS = ("mock", "hf_space", "xai")
 
 
-def get_provider(settings: Settings) -> VideoProvider:
+@dataclass(frozen=True)
+class ProviderEntry:
+    """One AI service the app offers: its video maker and, if it has one, its image editor."""
+
+    video: VideoProvider
+    editor: ImageEditor | None
+
+    @property
+    def name(self) -> str:
+        return self.video.name
+
+
+def create_provider(name: str, settings: Settings) -> VideoProvider:
     # Imports are inside the branches so each provider's libraries load only when used.
-    name = settings.ai_provider
     if name == "mock":
         from .mock import MockProvider
 
@@ -44,12 +66,11 @@ def get_provider(settings: Settings) -> VideoProvider:
         from .xai import XAIProvider
 
         return XAIProvider(api_key=settings.xai_api_key)
-    raise ValueError(f"Unknown AI_PROVIDER '{name}'. Choose one of: {', '.join(AVAILABLE_PROVIDERS)}")
+    raise ValueError(f"Unknown provider '{name}'. Choose from: {', '.join(AVAILABLE_PROVIDERS)}")
 
 
-def get_image_editor(settings: Settings) -> ImageEditor | None:
-    """The image editor that goes with AI_PROVIDER, or None if that service can't edit images."""
-    name = settings.ai_provider
+def create_image_editor(name: str, settings: Settings) -> ImageEditor | None:
+    """The image editor that goes with a provider, or None if that service can't edit images."""
     if name == "mock":
         from .mock import MockImageEditor
 
@@ -59,6 +80,27 @@ def get_image_editor(settings: Settings) -> ImageEditor | None:
 
         return XAIImageEditor(api_key=settings.xai_api_key)
     return None  # hf_space: the Wan 2.2 Space only makes videos
+
+
+def load_providers(settings: Settings) -> dict[str, ProviderEntry]:
+    """Build the offered providers, keyed by name. Fails fast if the configuration is wrong."""
+    explicit = bool(settings.providers)
+    names = settings.providers or list(AVAILABLE_PROVIDERS)
+    if settings.ai_provider not in names:
+        raise ValueError(
+            f"AI_PROVIDER '{settings.ai_provider}' isn't in PROVIDERS ({', '.join(names)}). Add it or change AI_PROVIDER."
+        )
+
+    entries: dict[str, ProviderEntry] = {}
+    for name in names:
+        try:
+            entries[name] = ProviderEntry(create_provider(name, settings), create_image_editor(name, settings))
+        except ProviderError as exc:
+            # A missing key. Fatal for the default or a provider listed on purpose; otherwise just skip it.
+            if explicit or name == settings.ai_provider:
+                raise
+            log.info("Not offering %s: %s", name, exc)
+    return entries
 
 
 __all__ = [
@@ -76,6 +118,8 @@ __all__ = [
     "QualityOption",
     "QuotaExceededError",
     "VideoProvider",
-    "get_image_editor",
-    "get_provider",
+    "ProviderEntry",
+    "create_image_editor",
+    "create_provider",
+    "load_providers",
 ]

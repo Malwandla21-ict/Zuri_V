@@ -48,6 +48,7 @@ On the Space page: **Settings → Variables and secrets**.
 | -------- | ----------------- | --------------------------------------------- |
 | Secret   | `HF_TOKEN`        | your **read** token (the one in `.env`)       |
 | Variable | `AI_PROVIDER`     | `mock` for now, `hf_space` once it works      |
+| Variable | `PROVIDERS`       | `mock` for now, `hf_space` once it works      |
 | Variable | `HF_SPACE_ID`     | `zerogpu-aoti/wan2-2-fp8da-aoti-faster`       |
 | Variable | `CORS_ORIGINS`    | `http://localhost:5173` for now               |
 
@@ -90,10 +91,12 @@ Open the Vercel URL. The header should say **Mock provider**. Generate a test vi
 
 ## 4. Switch to the real AI
 
-Set `AI_PROVIDER` to `hf_space`. After the restart, the header says **Wan 2.2 on Hugging Face**.
+Set `AI_PROVIDER` and `PROVIDERS` to `hf_space` (or `PROVIDERS` to `mock,hf_space` to keep the
+mock in the Model menu). After the restart, the header says **Wan 2.2 on Hugging Face**.
 
-Don't use `AI_PROVIDER=xai` on a public deployment: the API has no login, so any visitor could
-spend your xAI credit. Use the xAI provider locally only.
+Never offer `xai` on a public deployment, and never add `XAI_API_KEY` to the Space: the API has
+no login, so any visitor could pick Grok in the Model menu and spend your xAI credit. Use the
+xAI provider locally only.
 
 ## Updating
 

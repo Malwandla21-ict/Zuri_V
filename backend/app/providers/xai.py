@@ -68,6 +68,7 @@ IMAGE_EXTENSIONS = {"image/jpeg": ".jpg", "image/png": ".png", "image/webp": ".w
 
 class XAIProvider(VideoProvider):
     name = "xai"
+    label = "Grok Imagine (xAI)"
     capabilities = Capabilities(
         min_duration=1,
         max_duration=15,

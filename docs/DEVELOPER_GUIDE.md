@@ -54,6 +54,7 @@ and the result is saved in `data/edits/`.
 | `lib/api.ts` | Every call to the backend, and the TypeScript types for its answers |
 | `hooks/useJobPolling.ts` | Asks for a job's status every 3 s until it finishes |
 | `components/JobStage.tsx` | The Result card: placeholder, progress, video/image, error |
+| `components/ModelPicker.tsx` | The Model menu: which AI makes the video or edit |
 | `components/SettingsPanel.tsx` | Length, quality, seed and cost, built from the provider's capabilities |
 | `components/HistoryGrid.tsx` | The History card |
 | `index.css` | Design tokens (colours, radii, fonts) for Tailwind |
@@ -73,8 +74,10 @@ if one check fails, the next one just tries again.
 The rest of the app never knows which AI it's using. Each provider declares its
 **capabilities** (length range, seed, sound, qualities and prices) and implements `generate()`
 (and `edit()` if it can edit images). `GET /api/health` sends the capabilities to the frontend,
-which builds its controls from them. That's why switching `AI_PROVIDER` in `.env` changes the
-sliders and prices without touching any frontend code.
+which builds its controls from them. The backend loads every provider that's set up (mock
+always, the others when their key is in `.env`), the frontend lists them in its **Model** menu,
+and each job says which one it wants (`provider`). Switching models changes the sliders and
+prices without any provider-specific frontend code.
 
 **A mock provider for development.**
 Real generations cost money or scarce free quota. The mock costs nothing and can fake failures:
@@ -113,20 +116,21 @@ second download and no temporary link that could expire first.
 - **Phone access goes through the Vite proxy** (`vite.config.ts`). The phone talks only to the
   frontend dev server, which forwards `/api` and `/media` to the backend on your PC. The backend
   is never reachable from the network, so your keys stay on the PC.
-- **Never put `AI_PROVIDER=xai` on a public site.** The app has no login, so any visitor could
-  spend your credit. That's one reason the app is deliberately not deployed.
+- **Never offer xai on a public site** (no `XAI_API_KEY` there; set `PROVIDERS=hf_space`). The app
+  has no login, so any visitor could pick Grok and spend your credit. That's one reason the app
+  is deliberately not deployed.
 
 ## 6. Everyday tasks
 
 | I want to... | Do this |
 | --- | --- |
 | Run the app | Double-click `start-zuri.bat`, open http://localhost:5173 |
-| Switch AI | Change `AI_PROVIDER` in `.env` (`mock`, `hf_space`, `xai`), restart the backend |
+| Switch AI | Pick it in the app's Model menu. To add one, put its key (`HF_TOKEN`, `XAI_API_KEY`) in `.env` and restart the backend. `AI_PROVIDER` sets the default |
 | Try the error screens | Use `mock` and put `[quota]`, `[blocked]` or `[fail]` in the prompt |
 | See the API | Open http://localhost:7860/docs while the backend runs |
 | Run backend tests | `cd backend`, then `python -m pytest` (venv active) |
 | Check the frontend | `cd frontend`, then `npm run lint` and `npm run build` |
-| Add a new AI service | New file in `providers/` with a class extending `VideoProvider`; add a branch in `providers/__init__.py`; set `AI_PROVIDER`. No frontend change needed |
+| Add a new AI service | New file in `providers/` with a class extending `VideoProvider` (give it a `name` and `label`); add it to `create_provider()` and `AVAILABLE_PROVIDERS` in `providers/__init__.py`. It appears in the Model menu, no frontend change needed |
 | Change the look | Read `design/DESIGN.md` first; colours and sizes are in `frontend/src/index.css` |
 
 ## 7. Words you'll see in the code
@@ -134,7 +138,7 @@ second download and no temporary link that could expire first.
 | Word | Meaning |
 | --- | --- |
 | **Job** | One request to make a video or edit an image. Statuses: `queued` → `running` → `done` or `failed` |
-| **Provider** | A class that talks to one AI service |
+| **Provider** | A class that talks to one AI service. The UI calls it a "model" |
 | **Capabilities** | What the active provider supports, sent to the frontend so it can adapt |
 | **Polling** | Asking the server for news over and over on a timer |
 | **Seed** | A number that makes a result repeatable: same photo, prompt and seed give the same video |

@@ -32,18 +32,20 @@ backend/
 
 | Method | Path              | What it does                                           |
 | ------ | ----------------- | ------------------------------------------------------ |
-| POST   | `/api/jobs`       | multipart `image`, `prompt`, optional `duration_seconds`, `seed`, `quality` → `202 {job_id}` |
-| POST   | `/api/edits`      | multipart `image`, `prompt`, optional `quality` → `202 {job_id}` (an image-edit job) |
+| POST   | `/api/jobs`       | multipart `image`, `prompt`, optional `provider`, `duration_seconds`, `seed`, `quality` → `202 {job_id}` |
+| POST   | `/api/edits`      | multipart `image`, `prompt`, optional `provider`, `quality` → `202 {job_id}` (an image-edit job) |
 | GET    | `/api/jobs/{id}`  | status `queued`/`running`/`done`/`failed`, `kind` (`video`/`image`), progress, cost, error, URLs |
 | GET    | `/api/jobs`       | history, newest first (`?limit=50`)                    |
-| GET    | `/api/health`     | `{status, provider, capabilities, image_edit}`         |
+| GET    | `/api/health`     | `{status, provider, providers: [{id, label, capabilities, image_edit}]}` |
 | GET    | `/media/videos/…` | generated videos (static files)                        |
 | GET    | `/media/uploads/…`| uploaded images (static files)                         |
 | GET    | `/media/edits/…`  | edited images (static files)                           |
 
-`capabilities` tells the frontend what the active provider supports (length range, seed,
-audio, quality options, how it's charged). `POST /api/jobs` validates against it.
-`image_edit` does the same for image editing, or is `null` when the provider can't edit images.
+`providers` lists every AI service on offer (the default, `provider`, first); the UI shows them
+in its Model menu. Each one's `capabilities` says what it supports (length range, seed, audio,
+quality options, how it's charged), and `POST /api/jobs` checks a request against the provider
+it names (or the default). `image_edit` does the same for image editing, or is `null` when that
+provider can't edit images.
 
 Failed jobs carry an `error_code` (`quota_exceeded`, `content_blocked`, `provider_error`,
 `internal_error`) and a user-friendly `error_message`.
@@ -62,7 +64,9 @@ Open http://localhost:7860/docs. Settings come from the repo-root `.env` (see `.
 
 ### Providers
 
-Set `AI_PROVIDER` in `.env`:
+Every provider that's set up is offered, and you switch between them in the UI's Model menu:
+`mock` always, `hf_space` when `HF_TOKEN` is set, `xai` when `XAI_API_KEY` is set. `AI_PROVIDER`
+in `.env` picks the default. To offer only some, list them: `PROVIDERS=mock,xai`.
 
 | Provider   | Length  | Audio | Cost                          | Image edits | Needs        |
 | ---------- | ------- | ----- | ----------------------------- | ----------- | ------------ |

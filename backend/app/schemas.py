@@ -7,7 +7,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel
 
-from .providers import Capabilities, ImageEditCapabilities
+from .providers import Capabilities, ImageEditCapabilities, ProviderEntry
 
 JobStatus = Literal["queued", "running", "done", "failed"]
 JobKind = Literal["video", "image"]
@@ -109,9 +109,24 @@ class ImageEditCapabilitiesOut(BaseModel):
         return cls(cost_basis=caps.cost_basis, qualities=_qualities_out(caps.qualities), min_pixels=caps.min_pixels)
 
 
+class ProviderOut(BaseModel):
+    id: str  # send this as `provider` when creating a job
+    label: str
+    capabilities: CapabilitiesOut
+    # None when this provider can't edit images (it's then left out of Edit mode).
+    image_edit: ImageEditCapabilitiesOut | None = None
+
+    @classmethod
+    def from_entry(cls, entry: ProviderEntry) -> "ProviderOut":
+        return cls(
+            id=entry.name,
+            label=entry.video.label,
+            capabilities=CapabilitiesOut.from_capabilities(entry.video.capabilities),
+            image_edit=ImageEditCapabilitiesOut.from_capabilities(entry.editor.capabilities) if entry.editor else None,
+        )
+
+
 class Health(BaseModel):
     status: Literal["ok"]
-    provider: str
-    capabilities: CapabilitiesOut
-    # None when the active provider can't edit images (the UI then hides the Edit mode).
-    image_edit: ImageEditCapabilitiesOut | None = None
+    provider: str  # the one selected by default (AI_PROVIDER)
+    providers: list[ProviderOut]  # every provider on offer, the default first

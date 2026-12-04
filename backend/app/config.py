@@ -26,7 +26,8 @@ def _csv(value: str) -> list[str]:
 
 @dataclass(frozen=True)
 class Settings:
-    ai_provider: str
+    ai_provider: str  # the provider selected by default
+    providers: list[str]  # PROVIDERS: the ones to offer; empty = every one that's set up
     hf_token: str | None
     hf_space_id: str
     xai_api_key: str | None
@@ -56,6 +57,7 @@ class Settings:
 def load_settings() -> Settings:
     return Settings(
         ai_provider=os.getenv("AI_PROVIDER", "mock").strip().lower(),
+        providers=[name.lower() for name in _csv(os.getenv("PROVIDERS", ""))],
         hf_token=os.getenv("HF_TOKEN") or None,
         hf_space_id=os.getenv("HF_SPACE_ID") or "zerogpu-aoti/wan2-2-fp8da-aoti-faster",
         xai_api_key=os.getenv("XAI_API_KEY") or None,

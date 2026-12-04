@@ -16,6 +16,8 @@ New to the code? Start with the short [developer guide](docs/DEVELOPER_GUIDE.pdf
 
 - **Animate a photo:** upload a JPEG, PNG or WebP, describe the motion, pick a length (and a
   quality, where the provider has them) and get an MP4 back.
+- **Switch models in the app:** every AI that's set up appears in a Model menu (free Wan 2.2,
+  paid Grok Imagine, or the mock), and the length, quality and price controls follow it.
 - **Edit a photo:** describe a change and get the edited image; **Animate this** sends it
   straight into the video form.
 - **Background jobs with live progress:** the API answers at once and works in the background;
@@ -88,8 +90,9 @@ sequenceDiagram
 Every AI service implements the same small interface (`backend/app/providers/base.py`): it
 declares its **capabilities** (length range, seed, sound, quality options and prices) and
 implements `generate()`, plus `edit()` if it can edit images. `GET /api/health` sends the
-capabilities to the frontend, which builds its controls from them, so adding a provider needs
-no frontend changes.
+capabilities of every provider that's set up to the frontend. It lists them in its Model
+menu and builds its controls from the selected one, so adding a provider needs no frontend
+changes.
 
 | Provider   | Video length | Sound | Image editing | Cost |
 | ---------- | ------------ | ----- | ------------- | ---- |
@@ -142,9 +145,10 @@ You need Python 3.12 and Node.js.
 4. Double-click `start-zuri.bat`. It opens two windows, the backend and the frontend.
    Open http://localhost:5173. Close both windows to stop.
 
-To use a real AI, set `AI_PROVIDER=hf_space` (free, needs `HF_TOKEN`) or `AI_PROVIDER=xai`
-(paid, needs `XAI_API_KEY`) in `.env` and restart. See [backend/README.md](backend/README.md) for
-the API and provider details.
+To use a real AI, add `HF_TOKEN` (Wan 2.2, free) and/or `XAI_API_KEY` (Grok Imagine, paid) to
+`.env` and restart: each one with a key appears in the app's Model menu. `AI_PROVIDER` picks
+the one selected by default. See [backend/README.md](backend/README.md) for the API and
+provider details.
 
 ### Tests
 
@@ -184,8 +188,8 @@ anywhere. The connection is private to your devices; nothing is exposed to the i
 
 The app runs locally. It is ready to deploy for free (backend to a Hugging Face Docker Space,
 frontend to Vercel) but isn't deployed: see [docs/DEPLOY.md](docs/DEPLOY.md). A public
-deployment must use `mock` or `hf_space`, never `xai`: the API has no login, so any visitor
-could spend the xAI credit.
+deployment must offer only `mock` or `hf_space` (`PROVIDERS=hf_space`), never `xai`: the API has
+no login, so any visitor could spend the xAI credit.
 
 ## Roadmap
 
@@ -195,7 +199,7 @@ could spend the xAI credit.
 - [x] Phase 3: frontend
 - [x] Phase 4: deployment setup (Dockerfile, deploy script, guide). Ready, intentionally not deployed.
 - [x] Phase 5: portfolio polish (README, diagrams, demo)
-- [x] Extras: xAI provider with sound, phone access, UI redesign, image editing
+- [x] Extras: xAI provider with sound, phone access, UI redesign, image editing, model switching
 
 ## Limits
 

@@ -18,8 +18,8 @@ from fastapi.staticfiles import StaticFiles
 from . import db
 from .config import settings
 from .jobs import run_edit_job, run_job
-from .providers import MAX_SEED, Capabilities, ImageEditCapabilities, get_image_editor, get_provider
-from .schemas import CapabilitiesOut, Health, ImageEditCapabilitiesOut, JobCreated, JobOut
+from .providers import MAX_SEED, Capabilities, ImageEditCapabilities, ProviderEntry, load_providers
+from .schemas import Health, JobCreated, JobOut, ProviderOut
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 log = logging.getLogger("zuri")
@@ -37,12 +37,12 @@ settings.edits_dir.mkdir(parents=True, exist_ok=True)
 async def lifespan(app: FastAPI):
     """Runs once at startup (before `yield`) and once at shutdown (after)."""
     db.init_db()
-    app.state.provider = get_provider(settings)  # fails fast if misconfigured
-    app.state.image_editor = get_image_editor(settings)  # None if the provider can't edit images
+    app.state.providers = load_providers(settings)  # fails fast if misconfigured
+    app.state.default_provider = settings.ai_provider
     log.info(
-        "Zuri_V API ready. Provider: %s (image editing %s)",
-        app.state.provider.name,
-        "on" if app.state.image_editor else "off",
+        "Zuri_V API ready. Providers: %s (default %s)",
+        ", ".join(app.state.providers),
+        settings.ai_provider,
     )
     yield
 
@@ -82,15 +82,10 @@ def root() -> dict[str, str]:
 
 @app.get("/api/health", response_model=Health, tags=["meta"])
 def health(request: Request) -> Health:
-    """Also returns what the active provider supports, so the UI can adapt its controls."""
-    provider = request.app.state.provider
-    editor = request.app.state.image_editor
-    return Health(
-        status="ok",
-        provider=provider.name,
-        capabilities=CapabilitiesOut.from_capabilities(provider.capabilities),
-        image_edit=ImageEditCapabilitiesOut.from_capabilities(editor.capabilities) if editor else None,
-    )
+    """Also lists the providers on offer and what each supports, so the UI can build its controls."""
+    default = request.app.state.default_provider
+    entries = sorted(request.app.state.providers.values(), key=lambda entry: entry.name != default)
+    return Health(status="ok", provider=default, providers=[ProviderOut.from_entry(entry) for entry in entries])
 
 
 @app.post(
@@ -111,12 +106,13 @@ async def create_job(
         None, ge=0, le=MAX_SEED, description="Reuse a seed to reproduce a result (if the provider supports it)."
     ),
     quality: str | None = Form(None, description="Quality option id (if the provider has any)."),
+    provider: str | None = Form(None, description="Provider id from /api/health. Empty = the default."),
 ) -> JobCreated:
     prompt = prompt.strip()
     if not prompt:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Please describe the motion you want.")
 
-    provider = request.app.state.provider
+    provider = _pick_provider(request, provider).video
     duration, quality = _validate_settings(provider.capabilities, duration_seconds, seed, quality)
 
     job_id = uuid.uuid4().hex
@@ -149,14 +145,15 @@ async def create_edit(
     background_tasks: BackgroundTasks,
     image: UploadFile = File(..., description="JPEG, PNG or WebP image to edit"),
     prompt: str = Form(..., description="What to change, e.g. 'make it an oil painting'", max_length=MAX_PROMPT_LENGTH),
-    quality: str | None = Form(None, description="Quality option id (see /api/health image_edit)."),
+    quality: str | None = Form(None, description="Quality option id (see the provider's image_edit in /api/health)."),
+    provider: str | None = Form(None, description="Provider id from /api/health. Empty = the default."),
 ) -> JobCreated:
     """Starts an image-edit job. Poll GET /api/jobs/{id} like a video job; the result is `edited_image_url`."""
-    editor = request.app.state.image_editor
+    entry = _pick_provider(request, provider)
+    editor = entry.editor
     if editor is None:
         raise HTTPException(
-            status.HTTP_400_BAD_REQUEST,
-            f"The '{request.app.state.provider.name}' provider can't edit images. Use AI_PROVIDER=xai or mock.",
+            status.HTTP_400_BAD_REQUEST, f"{entry.video.label} can't edit images. Pick another model."
         )
 
     prompt = prompt.strip()
@@ -191,6 +188,18 @@ def get_job(job_id: str) -> JobOut:
     if row is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Job not found.")
     return JobOut.from_row(row)
+
+
+def _pick_provider(request: Request, name: str | None) -> ProviderEntry:
+    """The provider the request asked for, or the default one."""
+    providers: dict[str, ProviderEntry] = request.app.state.providers
+    entry = providers.get((name or request.app.state.default_provider).strip().lower())
+    if entry is None:
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT,
+            f"Unknown model '{name}'. Choose one of: {', '.join(providers)}.",
+        )
+    return entry
 
 
 def _validate_settings(

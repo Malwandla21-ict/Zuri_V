@@ -81,7 +81,8 @@ class GenerationResult:
 
 
 class VideoProvider(ABC):
-    name: str = "base"
+    name: str = "base"  # id used in .env, the API and the job history
+    label: str = "base"  # what people see in the model picker
     capabilities: Capabilities
 
     @abstractmethod

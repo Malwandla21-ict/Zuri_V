@@ -1,18 +1,12 @@
-import type { Health } from '../lib/api'
 import { LogoMark } from './icons'
 
-const PROVIDER_NAMES: Record<string, string> = {
-  mock: 'Mock provider (sample video)',
-  hf_space: 'Wan 2.2 on Hugging Face',
-  xai: 'Grok Imagine (xAI)',
-}
-
 interface Props {
-  health: Health | null
+  /** The selected model's name, or null until the API has answered. */
+  modelLabel: string | null
   offline: boolean
 }
 
-export function Header({ health, offline }: Props) {
+export function Header({ modelLabel, offline }: Props) {
   let label = 'Connecting…'
   let pill = 'bg-paper text-muted'
   let dot = 'bg-[#B5AFA5]'
@@ -20,8 +14,8 @@ export function Header({ health, offline }: Props) {
     label = 'API offline'
     pill = 'bg-danger-bg text-danger-ink font-semibold'
     dot = 'bg-danger'
-  } else if (health) {
-    label = PROVIDER_NAMES[health.provider] ?? health.provider
+  } else if (modelLabel) {
+    label = modelLabel
     pill = 'bg-paper text-ink'
     dot = 'bg-ok'
   }

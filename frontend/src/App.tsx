@@ -5,10 +5,22 @@ import { HistoryGrid } from './components/HistoryGrid'
 import { Spinner, WifiOffIcon } from './components/icons'
 import { ImageDropzone } from './components/ImageDropzone'
 import { JobStage } from './components/JobStage'
+import { ModelPicker } from './components/ModelPicker'
 import { ModeSwitch, type Mode } from './components/ModeSwitch'
 import { EditSettingsPanel, SettingsPanel } from './components/SettingsPanel'
 import { useJobPolling } from './hooks/useJobPolling'
-import { ApiError, createEdit, createJob, fetchResultFile, getHealth, listJobs, type Health, type Job } from './lib/api'
+import {
+  ApiError,
+  createEdit,
+  createJob,
+  fetchResultFile,
+  getHealth,
+  listJobs,
+  type Capabilities,
+  type Health,
+  type Job,
+  type Provider,
+} from './lib/api'
 import { card, cardHeading, dangerSecondaryButton } from './lib/ui'
 
 const MAX_PROMPT_LENGTH = 500
@@ -44,6 +56,35 @@ interface SelectedImage {
   height?: number
 }
 
+const MODELS_KEY = 'zuri.models' // remembers the picked model per mode between visits
+
+/** The providers that can do a mode: all of them make videos, only some edit images. */
+function providersFor(health: Health | null, mode: Mode): Provider[] {
+  const all = health?.providers ?? []
+  return mode === 'edit' ? all.filter((p) => p.image_edit) : all
+}
+
+/** The wanted provider if it's on offer for this mode, else the default, else the first. */
+function pickProvider(health: Health | null, mode: Mode, wanted: string | null): Provider | null {
+  const options = providersFor(health, mode)
+  return options.find((p) => p.id === wanted) ?? options.find((p) => p.id === health?.provider) ?? options[0] ?? null
+}
+
+function loadSavedModels(): Record<Mode, string | null> {
+  try {
+    const saved = JSON.parse(localStorage.getItem(MODELS_KEY) ?? '{}')
+    return { video: saved.video ?? null, edit: saved.edit ?? null }
+  } catch {
+    return { video: null, edit: null }
+  }
+}
+
+/** Keep a length the new model allows: inside its range and on its step. */
+function fitDuration(seconds: number, caps: Capabilities): number {
+  const stepped = caps.min_duration + Math.round((seconds - caps.min_duration) / caps.duration_step) * caps.duration_step
+  return Math.min(caps.max_duration, Math.max(caps.min_duration, stepped))
+}
+
 const isDesktop = () => window.matchMedia('(min-width: 1024px)').matches
 const scrollBehavior = (): ScrollBehavior =>
   window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth'
@@ -51,6 +92,8 @@ const scrollBehavior = (): ScrollBehavior =>
 export default function App() {
   // Form
   const [mode, setMode] = useState<Mode>('video')
+  // The model (provider id) picked for each mode.
+  const [models, setModels] = useState<Record<Mode, string | null>>(loadSavedModels)
   const [image, setImageState] = useState<SelectedImage | null>(null)
   // Each mode keeps its own prompt: a motion prompt makes a poor edit instruction.
   const [prompts, setPrompts] = useState<Record<Mode, string>>({ video: '', edit: '' })
@@ -93,12 +136,18 @@ export default function App() {
         .then((h) => {
           setHealth(h)
           setOffline(false)
-          // Start from the provider's own defaults (once, so a retry keeps the user's choices).
+          // Start from the picked model's own defaults (once, so a retry keeps the user's choices).
           if (!defaultsApplied.current) {
             defaultsApplied.current = true
-            setDuration(h.capabilities.default_duration)
-            setQuality(h.capabilities.qualities[0]?.id ?? null)
-            setEditQuality(h.image_edit?.qualities[0]?.id ?? null)
+            const saved = loadSavedModels()
+            const video = pickProvider(h, 'video', saved.video)
+            const edit = pickProvider(h, 'edit', saved.edit)
+            setModels({ video: video?.id ?? null, edit: edit?.id ?? null })
+            if (video) {
+              setDuration(video.capabilities.default_duration)
+              setQuality(video.capabilities.qualities[0]?.id ?? null)
+            }
+            setEditQuality(edit?.image_edit?.qualities[0]?.id ?? null)
           }
         })
         .catch(() => setOffline(true)),
@@ -116,9 +165,14 @@ export default function App() {
     loadHistory()
   }
 
-  // Edit mode only exists when the provider can edit images (not on hf_space).
-  const editCaps = health?.image_edit ?? null
+  // Edit mode only exists when some provider can edit images (hf_space can't).
+  const videoProvider = pickProvider(health, 'video', models.video)
+  const editProvider = pickProvider(health, 'edit', models.edit)
+  const videoCaps = videoProvider?.capabilities ?? null
+  const editCaps = editProvider?.image_edit ?? null
   const activeMode: Mode = editCaps ? mode : 'video'
+  const activeProvider = activeMode === 'edit' ? editProvider : videoProvider
+  const modelChoices = providersFor(health, activeMode)
   const copy = COPY[activeMode]
   const prompt = prompts[activeMode]
   const setPrompt = (text: string) => setPrompts((current) => ({ ...current, [activeMode]: text }))
@@ -136,6 +190,25 @@ export default function App() {
   function revealResult() {
     if (isDesktop()) return
     resultRef.current?.scrollIntoView({ behavior: scrollBehavior(), block: 'start' })
+  }
+
+  /** Switch a mode's model, keeping the settings that the new one also allows. */
+  function selectModel(forMode: Mode, id: string) {
+    const provider = pickProvider(health, forMode, id)
+    if (!provider) return
+    const next = { ...models, [forMode]: provider.id }
+    setModels(next)
+    localStorage.setItem(MODELS_KEY, JSON.stringify(next))
+    setFormError(null)
+
+    if (forMode === 'edit') {
+      const qualities = provider.image_edit?.qualities ?? []
+      if (!qualities.some((q) => q.id === editQuality)) setEditQuality(qualities[0]?.id ?? null)
+      return
+    }
+    const caps = provider.capabilities
+    setDuration((current) => fitDuration(current, caps))
+    if (!caps.qualities.some((q) => q.id === quality)) setQuality(caps.qualities[0]?.id ?? null)
   }
 
   function setImage(file: File | null) {
@@ -163,7 +236,8 @@ export default function App() {
 
     if (activeMode === 'edit') return submitEdit(image)
 
-    const supportsSeed = health?.capabilities.supports_seed ?? false
+    if (!videoProvider || !videoCaps) return
+    const supportsSeed = videoCaps.supports_seed
     const seedNumber = !supportsSeed || seed.trim() === '' ? null : Number(seed)
     if (seedNumber !== null && (!Number.isInteger(seedNumber) || seedNumber < 0 || seedNumber > 2147483647)) {
       setSettingsOpen(true)
@@ -176,6 +250,7 @@ export default function App() {
     revealResult()
     try {
       const { job_id } = await createJob(image.file, prompt.trim(), {
+        provider: videoProvider.id,
         durationSeconds: duration,
         seed: seedNumber,
         quality,
@@ -190,6 +265,7 @@ export default function App() {
   }
 
   async function submitEdit(image: SelectedImage) {
+    if (!editProvider) return
     // xAI refuses tiny images; catch that here instead of after an upload.
     const minPixels = editCaps?.min_pixels ?? 0
     if (image.width && image.height && (image.width * image.height < minPixels || Math.min(image.width, image.height) < MIN_SIDE_PIXELS)) {
@@ -203,7 +279,7 @@ export default function App() {
     setPickedJob(null)
     revealResult()
     try {
-      const { job_id } = await createEdit(image.file, prompt.trim(), editQuality)
+      const { job_id } = await createEdit(image.file, prompt.trim(), editProvider.id, editQuality)
       setActiveJobId(job_id)
       loadHistory()
     } catch (error) {
@@ -228,9 +304,14 @@ export default function App() {
     else revealResult()
   }
 
-  function handleReuseSeed(value: number) {
-    setSeed(String(value))
+  /** "Reuse seed": switch to the model that made the video and fill in its seed. */
+  function handleReuseSeed(job: Job) {
+    if (job.seed === null) return
+    selectModel('video', job.provider)
+    setMode('video')
+    setSeed(String(job.seed))
     setSettingsOpen(true)
+    window.scrollTo({ top: 0, behavior: scrollBehavior() })
   }
 
   const imageSize = image?.width && image.height ? { width: image.width, height: image.height } : null
@@ -249,7 +330,7 @@ export default function App() {
 
   return (
     <>
-      <Header health={health} offline={offline} />
+      <Header modelLabel={activeProvider?.label ?? null} offline={offline} />
 
       <main className="mx-auto w-full max-w-6xl px-4 pt-4 pb-8 md:px-6 lg:pt-8 lg:pb-16">
         <div className="mx-auto flex w-full max-w-2xl flex-col gap-4 lg:max-w-none lg:gap-6">
@@ -267,6 +348,16 @@ export default function App() {
                     setMode(next)
                     setFormError(null)
                   }}
+                />
+              )}
+
+              {activeProvider && modelChoices.length > 1 && (
+                <ModelPicker
+                  providers={modelChoices}
+                  selected={activeProvider}
+                  mode={activeMode}
+                  disabled={generating}
+                  onChange={(id) => selectModel(activeMode, id)}
                 />
               )}
 
@@ -321,9 +412,9 @@ export default function App() {
                 />
               )}
 
-              {health && activeMode === 'video' && (
+              {videoCaps && activeMode === 'video' && (
                 <SettingsPanel
-                  caps={health.capabilities}
+                  caps={videoCaps}
                   open={settingsOpen}
                   onToggle={setSettingsOpen}
                   duration={duration}
@@ -372,9 +463,7 @@ export default function App() {
               submitting={!pickedJob && (submitting || (activeJobId !== null && polledJob === null))}
               uploadFile={image?.file ?? null}
               connectionLost={!pickedJob && connectionLost}
-              caps={health?.capabilities ?? null}
-              editCaps={editCaps}
-              providerName={health?.provider ?? null}
+              providers={health?.providers ?? []}
               mode={activeMode}
               onReuseSeed={handleReuseSeed}
               onAnimate={handleAnimate}
