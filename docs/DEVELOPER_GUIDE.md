@@ -1,0 +1,151 @@
+# Zuri_V developer guide
+
+The short version: what the parts are, how a request travels through them, where things live,
+and why it was built this way. You don't need to read every file. Read this, then open a file
+only when you want to change that part.
+
+## 1. The app in one paragraph
+
+You upload a photo and type a prompt. The **frontend** (React, in `frontend/`) sends both to
+the **backend** (FastAPI, in `backend/`). The backend saves the photo, records a **job** in a
+small database and answers straight away with a job id. A background thread then asks an
+**AI provider** to make the video (or edit the image) and saves the result to disk. Meanwhile
+the frontend asks "is job X done yet?" every 3 seconds and shows the result when it is.
+
+## 2. One request, start to finish
+
+1. **Form** (`App.tsx`): you pick a photo and prompt and press Generate.
+2. **API call** (`lib/api.ts` → `createJob()`): `POST /api/jobs` with the photo and settings.
+3. **Route** (`backend/app/main.py` → `create_job`): checks the prompt, settings, file type
+   and size, saves the photo to `data/uploads/`, adds a `queued` row to the database, and
+   answers `202 {job_id}`.
+4. **Job runner** (`jobs.py` → `run_job`): runs after the answer is sent. It marks the job
+   `running` and calls `provider.generate(...)`.
+5. **Provider** (`providers/xai.py`, `hf_space.py` or `mock.py`): talks to the AI service,
+   writes the MP4 to `data/videos/`, and returns the seed and cost.
+6. **Polling** (`hooks/useJobPolling.ts`): the frontend calls `GET /api/jobs/{id}` every 3 s.
+   When the status is `done` it shows the video (`JobStage.tsx`); when it's `failed` it
+   shows the error message.
+
+Image edits take the same path through `POST /api/edits`, `run_edit_job` and `editor.edit(...)`,
+and the result is saved in `data/edits/`.
+
+## 3. Where things live
+
+**Backend** (`backend/app/`)
+
+| File | What it does |
+| --- | --- |
+| `main.py` | All HTTP routes, input checks, CORS, serving media files |
+| `jobs.py` | Runs jobs in the background, one at a time; turns crashes into `failed` jobs |
+| `db.py` | The SQLite job table: create, update, read, plus small migrations |
+| `schemas.py` | The exact JSON shapes the API returns (also shown on `/docs`) |
+| `config.py` | Reads settings from `.env` / environment variables |
+| `providers/base.py` | The interface every AI service follows, plus the error types |
+| `providers/mock.py` | Fake AI: free, returns a sample clip. Use it for UI work |
+| `providers/hf_space.py` | Wan 2.2 on a free Hugging Face Space (free, but only a few videos a day) |
+| `providers/xai.py` | Grok Imagine (paid): videos and image edits |
+
+**Frontend** (`frontend/src/`)
+
+| File | What it does |
+| --- | --- |
+| `App.tsx` | The page: form state, submit, mode switch, wiring the pieces together |
+| `lib/api.ts` | Every call to the backend, and the TypeScript types for its answers |
+| `hooks/useJobPolling.ts` | Asks for a job's status every 3 s until it finishes |
+| `components/JobStage.tsx` | The Result card: placeholder, progress, video/image, error |
+| `components/SettingsPanel.tsx` | Length, quality, seed and cost, built from the provider's capabilities |
+| `components/HistoryGrid.tsx` | The History card |
+| `index.css` | Design tokens (colours, radii, fonts) for Tailwind |
+
+**Other:** `design/` holds the approved UI spec and mockups, `docs/` the deploy guide,
+`.env` your local settings and keys (never committed).
+
+## 4. The decisions that shape everything
+
+**Background jobs + polling, not one long request.**
+A video takes from a few seconds to several minutes. A web request that stays open that long
+breaks easily (timeouts, phone screen locks, Wi-Fi blips). So the API answers at once and the
+page checks back. Polling every 3 s is simpler than WebSockets and survives a dropped connection:
+if one check fails, the next one just tries again.
+
+**The provider interface.**
+The rest of the app never knows which AI it's using. Each provider declares its
+**capabilities** (length range, seed, sound, qualities and prices) and implements `generate()`
+(and `edit()` if it can edit images). `GET /api/health` sends the capabilities to the frontend,
+which builds its controls from them. That's why switching `AI_PROVIDER` in `.env` changes the
+sliders and prices without touching any frontend code.
+
+**A mock provider for development.**
+Real generations cost money or scarce free quota. The mock costs nothing and can fake failures:
+put `[quota]`, `[blocked]` or `[fail]` in the prompt to see each error screen.
+
+**One job at a time.**
+A lock in `jobs.py` makes extra jobs wait as `queued`. The free GPU quota is tiny, and with a
+paid provider it stops a double-click from paying twice.
+
+**Errors written for people.**
+Providers raise `ProviderError` (or `QuotaExceededError` / `ContentBlockedError`) with a message
+that's safe to show. The job stores an `error_code` and that message, and the UI shows them.
+Unexpected bugs get logged in full but shown to the user only as "Something went wrong".
+
+**SQLite for history.**
+A whole database in one file (`backend/data/zuri.db`), built into Python, no server to run.
+When a new column is added, `db.py` adds it to older databases automatically (`ADDED_COLUMNS`).
+
+**Image edits reuse the job system.**
+Instead of building a second system, an edit is just a job with `kind = "image"`. It gets the
+same queue, polling, history and error handling for free.
+
+**xAI edits ask for the image inside the answer** (`response_format: "b64_json"`), so there's no
+second download and no temporary link that could expire first.
+
+**Safety on the edges.**
+- Uploads: only JPEG/PNG/WebP, size checked while streaming (limit `MAX_UPLOAD_MB`).
+- Prompts: 500 characters at most.
+- Only `data/uploads`, `data/videos` and `data/edits` are served, never the database file.
+- CORS only allows the frontend's own address.
+
+## 5. Security and money rules
+
+- **Keys live in `.env` only.** It's git-ignored. Variables starting with `VITE_` end up in the
+  browser, so never put a secret in one.
+- **Phone access goes through the Vite proxy** (`vite.config.ts`). The phone talks only to the
+  frontend dev server, which forwards `/api` and `/media` to the backend on your PC. The backend
+  is never reachable from the network, so your keys stay on the PC.
+- **Never put `AI_PROVIDER=xai` on a public site.** The app has no login, so any visitor could
+  spend your credit. That's one reason the app is deliberately not deployed.
+
+## 6. Everyday tasks
+
+| I want to... | Do this |
+| --- | --- |
+| Run the app | Double-click `start-zuri.bat`, open http://localhost:5173 |
+| Switch AI | Change `AI_PROVIDER` in `.env` (`mock`, `hf_space`, `xai`), restart the backend |
+| Try the error screens | Use `mock` and put `[quota]`, `[blocked]` or `[fail]` in the prompt |
+| See the API | Open http://localhost:7860/docs while the backend runs |
+| Run backend tests | `cd backend`, then `python -m pytest` (venv active) |
+| Check the frontend | `cd frontend`, then `npm run lint` and `npm run build` |
+| Add a new AI service | New file in `providers/` with a class extending `VideoProvider`; add a branch in `providers/__init__.py`; set `AI_PROVIDER`. No frontend change needed |
+| Change the look | Read `design/DESIGN.md` first; colours and sizes are in `frontend/src/index.css` |
+
+## 7. Words you'll see in the code
+
+| Word | Meaning |
+| --- | --- |
+| **Job** | One request to make a video or edit an image. Statuses: `queued` → `running` → `done` or `failed` |
+| **Provider** | A class that talks to one AI service |
+| **Capabilities** | What the active provider supports, sent to the frontend so it can adapt |
+| **Polling** | Asking the server for news over and over on a timer |
+| **Seed** | A number that makes a result repeatable: same photo, prompt and seed give the same video |
+| **ZeroGPU quota** | Hugging Face's free daily GPU time; when it runs out, the Space refuses jobs until it refills |
+| **CORS** | The browser rule that blocks one website from reading another's answers unless the server allows it |
+| **Proxy** | The dev server passing requests on to the backend, so the browser only ever talks to one address |
+| **`202 Accepted`** | The HTTP status meaning "got it, working on it in the background" |
+| **Mock** | A fake stand-in used for development and tests |
+
+## 8. Tests in one line
+
+The backend tests (`backend/tests/`) run the whole API on the mock provider and test the xAI code
+against a **fake xAI server** (`httpx.MockTransport`). No network, no keys, no money spent, and
+they finish in about a second.

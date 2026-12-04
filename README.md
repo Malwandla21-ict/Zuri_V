@@ -9,6 +9,9 @@ A learning and portfolio project: a React frontend and a FastAPI backend, with t
 small provider interface so the same app runs on a free GPU Space, a paid API, or a fake
 provider for development.
 
+New to the code? Start with the short [developer guide](docs/DEVELOPER_GUIDE.pdf)
+([Markdown version](docs/DEVELOPER_GUIDE.md)): how a request flows, where things live and why.
+
 ## Features
 
 - **Animate a photo:** upload a JPEG, PNG or WebP, describe the motion, pick a length (and a
