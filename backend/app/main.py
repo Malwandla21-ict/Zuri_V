@@ -1,5 +1,5 @@
 """
-FastAPI app: the HTTP routes, CORS and static video files.
+FastAPI app: the HTTP routes, CORS and static media files (uploads, videos, edited images).
 
 Run locally (from backend/, venv active):
     uvicorn app.main:app --reload --port 7860
@@ -17,9 +17,9 @@ from fastapi.staticfiles import StaticFiles
 
 from . import db
 from .config import settings
-from .jobs import run_job
-from .providers import MAX_SEED, Capabilities, get_provider
-from .schemas import CapabilitiesOut, Health, JobCreated, JobOut
+from .jobs import run_edit_job, run_job
+from .providers import MAX_SEED, Capabilities, ImageEditCapabilities, get_image_editor, get_provider
+from .schemas import CapabilitiesOut, Health, ImageEditCapabilitiesOut, JobCreated, JobOut
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 log = logging.getLogger("zuri")
@@ -30,6 +30,7 @@ MAX_PROMPT_LENGTH = 500
 # Folders must exist before StaticFiles can serve them.
 settings.uploads_dir.mkdir(parents=True, exist_ok=True)
 settings.videos_dir.mkdir(parents=True, exist_ok=True)
+settings.edits_dir.mkdir(parents=True, exist_ok=True)
 
 
 @asynccontextmanager
@@ -37,13 +38,21 @@ async def lifespan(app: FastAPI):
     """Runs once at startup (before `yield`) and once at shutdown (after)."""
     db.init_db()
     app.state.provider = get_provider(settings)  # fails fast if misconfigured
-    log.info("Zuri_V API ready. Provider: %s", app.state.provider.name)
+    app.state.image_editor = get_image_editor(settings)  # None if the provider can't edit images
+    log.info(
+        "Zuri_V API ready. Provider: %s (image editing %s)",
+        app.state.provider.name,
+        "on" if app.state.image_editor else "off",
+    )
     yield
 
 
 app = FastAPI(
     title="Zuri_V API",
-    description="Turn an image into a short AI-generated video. Generation runs as a background job.",
+    description=(
+        "Turn an image into a short AI-generated video, or edit an image with a text instruction. "
+        "Both run as background jobs."
+    ),
     version="0.1.0",
     lifespan=lifespan,
 )
@@ -63,6 +72,7 @@ app.add_middleware(
 # Note: two separate mounts, not the whole data/ folder, so the database file stays private.
 app.mount("/media/uploads", StaticFiles(directory=settings.uploads_dir), name="uploads")
 app.mount("/media/videos", StaticFiles(directory=settings.videos_dir), name="videos")
+app.mount("/media/edits", StaticFiles(directory=settings.edits_dir), name="edits")
 
 
 @app.get("/", include_in_schema=False)
@@ -74,10 +84,12 @@ def root() -> dict[str, str]:
 def health(request: Request) -> Health:
     """Also returns what the active provider supports, so the UI can adapt its controls."""
     provider = request.app.state.provider
+    editor = request.app.state.image_editor
     return Health(
         status="ok",
         provider=provider.name,
         capabilities=CapabilitiesOut.from_capabilities(provider.capabilities),
+        image_edit=ImageEditCapabilitiesOut.from_capabilities(editor.capabilities) if editor else None,
     )
 
 
@@ -107,15 +119,8 @@ async def create_job(
     provider = request.app.state.provider
     duration, quality = _validate_settings(provider.capabilities, duration_seconds, seed, quality)
 
-    extension = ALLOWED_IMAGE_TYPES.get(image.content_type or "")
-    if extension is None:
-        raise HTTPException(
-            status.HTTP_415_UNSUPPORTED_MEDIA_TYPE, "Please upload a JPEG, PNG or WebP image."
-        )
-
     job_id = uuid.uuid4().hex
-    image_filename = f"{job_id}{extension}"
-    await _save_upload(image, settings.uploads_dir / image_filename)
+    image_filename = await _save_image(image, job_id)
 
     db.create_job(
         prompt=prompt,
@@ -129,6 +134,49 @@ async def create_job(
 
     # FastAPI runs this AFTER sending the response, in a worker thread.
     background_tasks.add_task(run_job, job_id, provider)
+    return JobCreated(job_id=job_id, status="queued")
+
+
+@app.post(
+    "/api/edits",
+    response_model=JobCreated,
+    status_code=status.HTTP_202_ACCEPTED,
+    tags=["jobs"],
+    summary="Edit an image",
+)
+async def create_edit(
+    request: Request,
+    background_tasks: BackgroundTasks,
+    image: UploadFile = File(..., description="JPEG, PNG or WebP image to edit"),
+    prompt: str = Form(..., description="What to change, e.g. 'make it an oil painting'", max_length=MAX_PROMPT_LENGTH),
+    quality: str | None = Form(None, description="Quality option id (see /api/health image_edit)."),
+) -> JobCreated:
+    """Starts an image-edit job. Poll GET /api/jobs/{id} like a video job; the result is `edited_image_url`."""
+    editor = request.app.state.image_editor
+    if editor is None:
+        raise HTTPException(
+            status.HTTP_400_BAD_REQUEST,
+            f"The '{request.app.state.provider.name}' provider can't edit images. Use AI_PROVIDER=xai or mock.",
+        )
+
+    prompt = prompt.strip()
+    if not prompt:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Please describe the edit you want.")
+    quality = _validate_edit_quality(editor.capabilities, quality)
+
+    job_id = uuid.uuid4().hex
+    image_filename = await _save_image(image, job_id)
+
+    db.create_job(
+        prompt=prompt,
+        provider=editor.name,
+        image_filename=image_filename,
+        duration_seconds=0,  # images have no length
+        quality=quality,
+        job_id=job_id,
+        kind="image",
+    )
+    background_tasks.add_task(run_edit_job, job_id, editor)
     return JobCreated(job_id=job_id, status="queued")
 
 
@@ -166,6 +214,30 @@ def _validate_settings(
     if not caps.qualities and quality is not None:
         raise reject("This AI provider has no quality options. Leave quality empty.")
     return duration, option.id if option else None
+
+
+def _validate_edit_quality(caps: ImageEditCapabilities, quality: str | None) -> str | None:
+    option = caps.quality(quality)
+    if caps.qualities and option is None:
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT,
+            f"Unknown quality '{quality}'. Choose one of: {', '.join(q.id for q in caps.qualities)}.",
+        )
+    if not caps.qualities and quality is not None:
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT, "This AI provider has no quality options. Leave quality empty."
+        )
+    return option.id if option else None
+
+
+async def _save_image(image: UploadFile, job_id: str) -> str:
+    """Check the upload's type, save it as uploads/<job_id>.<ext> and return that file name."""
+    extension = ALLOWED_IMAGE_TYPES.get(image.content_type or "")
+    if extension is None:
+        raise HTTPException(status.HTTP_415_UNSUPPORTED_MEDIA_TYPE, "Please upload a JPEG, PNG or WebP image.")
+    image_filename = f"{job_id}{extension}"
+    await _save_upload(image, settings.uploads_dir / image_filename)
+    return image_filename
 
 
 async def _save_upload(upload: UploadFile, destination: Path) -> None:

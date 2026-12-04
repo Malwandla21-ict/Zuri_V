@@ -1,4 +1,4 @@
-import { mediaUrl, type Job } from '../lib/api'
+import { mediaUrl, resultUrl, type Job } from '../lib/api'
 import { capitalize, formatSeconds, timeAgo } from '../lib/format'
 import { card, cardHeading, secondaryButton } from '../lib/ui'
 import { RefreshIcon } from './icons'
@@ -40,7 +40,7 @@ export function HistoryGrid({ jobs, selectedId, loading, offline, onSelect, onRe
     body = (
       <div className="flex h-[140px] items-center justify-center rounded-box bg-paper px-6 text-center">
         <p className="text-[15px] text-muted">
-          {offline ? "Couldn't load history. Refresh once the API is back." : 'No videos yet. Your first one will show up here.'}
+          {offline ? "Couldn't load history. Refresh once the API is back." : 'Nothing yet. Your first video or edit will show up here.'}
         </p>
       </div>
     )
@@ -76,14 +76,15 @@ function HistoryItem({ job, selected, onSelect }: { job: Job; selected: boolean;
     >
       <span className="relative block w-full">
         <img
-          src={mediaUrl(job.image_url)}
+          // Finished edits show the edited image; everything else the uploaded photo.
+          src={(job.kind === 'image' && resultUrl(job)) || mediaUrl(job.image_url)}
           alt=""
           loading="lazy"
           className={`block aspect-video w-full rounded-field bg-sunken object-cover ${job.status === 'failed' ? 'opacity-45' : ''}`}
         />
         {job.status === 'done' && (
           <span className="absolute right-1.5 bottom-1.5 rounded-md bg-ink px-1.5 py-0.5 text-xs font-semibold text-white tabular-nums lg:right-2 lg:bottom-2">
-            {formatSeconds(job.duration_seconds)}
+            {job.kind === 'image' ? 'Image' : formatSeconds(job.duration_seconds)}
           </span>
         )}
       </span>

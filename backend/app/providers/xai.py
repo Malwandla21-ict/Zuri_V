@@ -1,13 +1,19 @@
 """
-xAI provider: Grok Imagine Video through xAI's paid API.
+xAI provider: Grok Imagine through xAI's paid API. One API key, two jobs:
 
-Up to 15 s, with generated audio. Billed per second of video.
-Docs: https://docs.grok.com/developers/model-capabilities/video/image-to-video
+- XAIProvider turns an image into a video (up to 15 s, with generated audio),
+  billed per second of video.
+  Docs: https://docs.grok.com/developers/model-capabilities/video/image-to-video
+- XAIImageEditor edits an image from a text instruction, billed per image.
+  Docs: https://docs.grok.com/developers/model-capabilities/images/editing
 
 The API is asynchronous, like our own job system:
   POST /v1/videos/generations  -> {"request_id": ...}
   GET  /v1/videos/{request_id} -> {"status": "pending" | "done" | "failed", "progress": 0-100, ...}
 When done, the video is at a temporary URL, so we download it right away.
+
+Image edits are synchronous: POST /v1/images/edits answers with the image
+itself (base64), usually within a few seconds.
 """
 
 import base64
@@ -23,6 +29,9 @@ from .base import (
     ContentBlockedError,
     GenerationOptions,
     GenerationResult,
+    ImageEditCapabilities,
+    ImageEditor,
+    ImageEditResult,
     ProgressCallback,
     ProviderError,
     QualityOption,
@@ -40,6 +49,21 @@ MODELS = {
     "draft": ("grok-imagine-video-1.5-lite", "720p"),
     "best": ("grok-imagine-video-1.5", "1080p"),
 }
+
+# Quality id -> image model. Prices from https://docs.grok.com/docs/models
+IMAGE_MODELS = {
+    "standard": "grok-imagine-image",
+    "best": "grok-imagine-image-2.0",
+}
+
+# Limits from the xAI docs ("Image input models"). Uploads are already capped at
+# MAX_UPLOAD_MB (10 MB by default), well under xAI's 25 MiB per image.
+MIN_INPUT_PIXELS = 512  # e.g. 16x32 or 23x23; each side must also be at least 8 px
+
+# Words in an xAI error that mean its content filter said no.
+BLOCKED_WORDS = ("moderation", "blocked", "content policy", "safety")
+
+IMAGE_EXTENSIONS = {"image/jpeg": ".jpg", "image/png": ".png", "image/webp": ".webp"}
 
 
 class XAIProvider(VideoProvider):
@@ -100,7 +124,7 @@ class XAIProvider(VideoProvider):
             timeout=60,
             transport=self.transport,
         ) as http:
-            response = self._send(http, "POST", "/videos/generations", json=body)
+            response = _send(http, "POST", "/videos/generations", json=body)
             request_id = response.json()["request_id"]
             log.info("xAI request %s started (%s, %ss, %s)", request_id, model, seconds, resolution)
 
@@ -115,7 +139,7 @@ class XAIProvider(VideoProvider):
     def _wait(self, http: httpx.Client, request_id: str, on_progress: ProgressCallback | None) -> dict:
         deadline = time.monotonic() + self.timeout_seconds
         while time.monotonic() < deadline:
-            data = self._send(http, "GET", f"/videos/{request_id}").json()
+            data = _send(http, "GET", f"/videos/{request_id}").json()
             status = data.get("status")
             if status == "done":
                 return data
@@ -141,16 +165,100 @@ class XAIProvider(VideoProvider):
             log.warning("Downloading the xAI video failed: %s", exc)
             raise ProviderError("The video was generated but couldn't be downloaded. Please try again.") from exc
 
-    @staticmethod
-    def _send(http: httpx.Client, method: str, path: str, **kwargs) -> httpx.Response:
+
+
+class XAIImageEditor(ImageEditor):
+    name = "xai"
+    capabilities = ImageEditCapabilities(
+        cost_basis="usd",
+        qualities=(
+            QualityOption("standard", "Standard", usd_per_image=0.02),  # grok-imagine-image
+            QualityOption("best", "Best", usd_per_image=0.04),  # grok-imagine-image-2.0
+        ),
+        min_pixels=MIN_INPUT_PIXELS,
+    )
+
+    def __init__(
+        self,
+        api_key: str | None,
+        timeout_seconds: float = 180,
+        transport: httpx.BaseTransport | None = None,  # lets tests fake the API
+    ) -> None:
+        if not api_key:
+            raise ProviderError("XAI_API_KEY is not set, so the xai provider can't run.")
+        self.api_key = api_key
+        self.timeout_seconds = timeout_seconds
+        self.transport = transport
+
+    def edit(self, image_path: Path, prompt: str, quality: str | None) -> ImageEditResult:
+        option = self.capabilities.quality(quality)
+        assert option is not None  # validated by the API route
+        model = IMAGE_MODELS[option.id]
+
+        body = {
+            "model": model,
+            "prompt": prompt,
+            "image": {"url": _data_uri(image_path)},
+            # The image comes back inside the answer, so there's no second download
+            # and no temporary URL that could expire first.
+            "response_format": "b64_json",
+        }
+
+        with httpx.Client(
+            base_url=API_BASE,
+            headers={"Authorization": f"Bearer {self.api_key}"},
+            timeout=self.timeout_seconds,
+            transport=self.transport,
+        ) as http:
+            log.info("xAI image edit started (%s)", model)
+            data = _send(http, "POST", "/images/edits", json=body, what="image").json()
+
+        items = data.get("data") or []
+        if not items:
+            raise ProviderError("xAI didn't send an image back. Please try again.")
+        item = items[0]
+        if item.get("respect_moderation") is False:
+            raise ContentBlockedError("xAI's content filter blocked this image or prompt.")
+        if not item.get("b64_json"):
+            raise ProviderError("xAI didn't send an image back. Please try again.")
+
         try:
-            response = http.request(method, path, **kwargs)
-        except httpx.HTTPError as exc:
-            log.warning("xAI request failed: %s", exc)
-            raise ProviderError("Couldn't reach xAI. Check your internet connection and try again.") from exc
-        if response.is_success:
-            return response
-        raise _http_error(response)
+            content = base64.b64decode(item["b64_json"], validate=True)
+        except ValueError as exc:
+            raise ProviderError("xAI sent back an image we couldn't read. Please try again.") from exc
+
+        ticks = (data.get("usage") or {}).get("cost_in_usd_ticks")
+        cost = ticks / USD_TICKS if ticks is not None else (option.usd_per_image or 0)
+        return ImageEditResult(
+            content=content,
+            extension=_image_extension(item.get("mime_type"), content),
+            cost_usd=round(cost, 4),
+        )
+
+
+def _send(http: httpx.Client, method: str, path: str, what: str = "video", **kwargs) -> httpx.Response:
+    try:
+        response = http.request(method, path, **kwargs)
+    except httpx.TimeoutException as exc:
+        log.warning("xAI request timed out: %s", exc)
+        raise ProviderError(f"xAI took too long to answer. Please try this {what} again.") from exc
+    except httpx.HTTPError as exc:
+        log.warning("xAI request failed: %s", exc)
+        raise ProviderError("Couldn't reach xAI. Check your internet connection and try again.") from exc
+    if response.is_success:
+        return response
+    raise _http_error(response, what)
+
+
+def _image_extension(mime_type: str | None, content: bytes) -> str:
+    if mime_type in IMAGE_EXTENSIONS:
+        return IMAGE_EXTENSIONS[mime_type]
+    # No (or an unexpected) type: recognise the file from its first bytes.
+    if content.startswith(b"\x89PNG"):
+        return ".png"
+    if content[:4] == b"RIFF" and content[8:12] == b"WEBP":
+        return ".webp"
+    return ".jpg"
 
 
 def _data_uri(image_path: Path) -> str:
@@ -170,7 +278,7 @@ def _error_text(response: httpx.Response) -> str:
     return str(error)
 
 
-def _http_error(response: httpx.Response) -> ProviderError:
+def _http_error(response: httpx.Response, what: str = "video") -> ProviderError:
     detail = _error_text(response)
     log.warning("xAI returned %s: %s", response.status_code, detail)
     lowered = detail.lower()
@@ -182,11 +290,13 @@ def _http_error(response: httpx.Response) -> ProviderError:
         return QuotaExceededError("Your xAI credit has run out. Add credit at console.x.ai and try again.")
     if response.status_code == 429:
         return ProviderError("xAI is rate-limiting requests right now. Wait a minute and try again.")
-    if "moderation" in lowered or "blocked" in lowered:
+    if any(word in lowered for word in BLOCKED_WORDS):
         return ContentBlockedError("xAI's content filter blocked this image or prompt.")
-    if response.status_code == 400:
+    if response.status_code == 400 or response.status_code == 422:
         return ProviderError(f"xAI rejected the request: {detail}")
-    return ProviderError("xAI couldn't start this video. Please try again in a few minutes.")
+    if response.status_code == 413:
+        return ProviderError("The image is too large for xAI. The limit is 25 MB.")
+    return ProviderError(f"xAI couldn't make this {what}. Please try again in a few minutes.")
 
 
 def _failure_error(error: dict) -> ProviderError:

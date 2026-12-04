@@ -48,6 +48,10 @@ class Settings:
     def videos_dir(self) -> Path:
         return self.data_dir / "videos"
 
+    @property
+    def edits_dir(self) -> Path:
+        return self.data_dir / "edits"
+
 
 def load_settings() -> Settings:
     return Settings(

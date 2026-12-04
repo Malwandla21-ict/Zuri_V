@@ -1,6 +1,11 @@
 # Zuri_V
 
-Turn a single image into a short AI-generated video.
+Turn a single image into a short AI-generated video, or edit the image with a text instruction
+("make it an oil painting") and then animate the result.
+
+Image editing needs a provider that supports it: `xai` (Grok Imagine, $0.02 or $0.04 per image) or
+`mock` (returns your image unchanged, free). The free Wan 2.2 Space only makes videos, so the
+Edit image mode is hidden when `AI_PROVIDER=hf_space`.
 
 Work in progress, built in phases as a learning and portfolio project.
 

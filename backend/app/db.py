@@ -19,10 +19,12 @@ SCHEMA = """
 CREATE TABLE IF NOT EXISTS jobs (
     id              TEXT PRIMARY KEY,
     status          TEXT NOT NULL,          -- queued | running | done | failed
+    kind            TEXT NOT NULL DEFAULT 'video', -- video | image (an image edit)
     prompt          TEXT NOT NULL,
     provider        TEXT NOT NULL,
     image_filename  TEXT NOT NULL,
     video_filename  TEXT,
+    edited_filename TEXT,                   -- the result of an image edit
     duration_seconds REAL NOT NULL DEFAULT 2.0,
     seed            INTEGER,                -- requested seed, then the seed actually used
     quality         TEXT,                   -- provider quality id (e.g. draft/best), if any
@@ -44,6 +46,8 @@ ADDED_COLUMNS = {
     "quality": "TEXT",
     "progress": "INTEGER",
     "cost_usd": "REAL",
+    "kind": "TEXT NOT NULL DEFAULT 'video'",
+    "edited_filename": "TEXT",
 }
 
 
@@ -91,21 +95,24 @@ def create_job(
     seed: int | None = None,
     quality: str | None = None,
     job_id: str | None = None,
+    kind: str = "video",
 ) -> dict[str, Any]:
     job_id = job_id or uuid.uuid4().hex
     now = _now()
     with connect() as conn:
         conn.execute(
-            "INSERT INTO jobs (id, status, prompt, provider, image_filename, duration_seconds, seed, "
-            "quality, created_at, updated_at) VALUES (?, 'queued', ?, ?, ?, ?, ?, ?, ?, ?)",
-            (job_id, prompt, provider, image_filename, duration_seconds, seed, quality, now, now),
+            "INSERT INTO jobs (id, status, kind, prompt, provider, image_filename, duration_seconds, seed, "
+            "quality, created_at, updated_at) VALUES (?, 'queued', ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (job_id, kind, prompt, provider, image_filename, duration_seconds, seed, quality, now, now),
         )
     return get_job(job_id)  # type: ignore[return-value]
 
 
 def update_job(job_id: str, **fields: Any) -> None:
     # Only allow known columns, so a typo can't turn into bad SQL.
-    allowed = {"status", "video_filename", "error_code", "error_message", "seed", "progress", "cost_usd"}
+    allowed = {
+        "status", "video_filename", "edited_filename", "error_code", "error_message", "seed", "progress", "cost_usd"
+    }
     unknown = set(fields) - allowed
     if unknown:
         raise ValueError(f"Unknown job fields: {unknown}")

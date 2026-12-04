@@ -5,13 +5,37 @@ import { HistoryGrid } from './components/HistoryGrid'
 import { Spinner, WifiOffIcon } from './components/icons'
 import { ImageDropzone } from './components/ImageDropzone'
 import { JobStage } from './components/JobStage'
-import { SettingsPanel } from './components/SettingsPanel'
+import { ModeSwitch, type Mode } from './components/ModeSwitch'
+import { EditSettingsPanel, SettingsPanel } from './components/SettingsPanel'
 import { useJobPolling } from './hooks/useJobPolling'
-import { ApiError, createJob, getHealth, listJobs, type Health, type Job } from './lib/api'
+import { ApiError, createEdit, createJob, fetchResultFile, getHealth, listJobs, type Health, type Job } from './lib/api'
 import { card, cardHeading, dangerSecondaryButton } from './lib/ui'
 
 const MAX_PROMPT_LENGTH = 500
 const PROMPT_WARN_LENGTH = 450
+const MIN_SIDE_PIXELS = 8 // xAI needs each side to be at least 8 px...
+
+/** Words that change between the two modes. */
+const COPY = {
+  video: {
+    heading: 'New video',
+    promptLabel: 'Motion prompt',
+    placeholder: 'The person smiles and slowly turns their head',
+    emptyPrompt: 'Describe the motion you want.',
+    action: 'Generate',
+    busy: 'Generating…',
+    hint: 'Add a photo and a prompt to generate.',
+  },
+  edit: {
+    heading: 'Edit image',
+    promptLabel: 'Edit prompt',
+    placeholder: 'Make it look like an oil painting',
+    emptyPrompt: 'Describe the edit you want.',
+    action: 'Edit image',
+    busy: 'Editing…',
+    hint: 'Add a photo and a prompt to edit.',
+  },
+}
 
 interface SelectedImage {
   file: File
@@ -26,11 +50,14 @@ const scrollBehavior = (): ScrollBehavior =>
 
 export default function App() {
   // Form
+  const [mode, setMode] = useState<Mode>('video')
   const [image, setImageState] = useState<SelectedImage | null>(null)
-  const [prompt, setPrompt] = useState('')
+  // Each mode keeps its own prompt: a motion prompt makes a poor edit instruction.
+  const [prompts, setPrompts] = useState<Record<Mode, string>>({ video: '', edit: '' })
   const [duration, setDuration] = useState(2)
   const [quality, setQuality] = useState<string | null>(null)
   const [seed, setSeed] = useState('')
+  const [editQuality, setEditQuality] = useState<string | null>(null)
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [submitting, setSubmitting] = useState(false)
   const [formError, setFormError] = useState<string | null>(null)
@@ -71,6 +98,7 @@ export default function App() {
             defaultsApplied.current = true
             setDuration(h.capabilities.default_duration)
             setQuality(h.capabilities.qualities[0]?.id ?? null)
+            setEditQuality(h.image_edit?.qualities[0]?.id ?? null)
           }
         })
         .catch(() => setOffline(true)),
@@ -87,6 +115,13 @@ export default function App() {
     loadHealth()
     loadHistory()
   }
+
+  // Edit mode only exists when the provider can edit images (not on hf_space).
+  const editCaps = health?.image_edit ?? null
+  const activeMode: Mode = editCaps ? mode : 'video'
+  const copy = COPY[activeMode]
+  const prompt = prompts[activeMode]
+  const setPrompt = (text: string) => setPrompts((current) => ({ ...current, [activeMode]: text }))
 
   const { job: polledJob, connectionLost } = useJobPolling(activeJobId, loadHistory)
   const stageJob = pickedJob ?? polledJob
@@ -124,7 +159,9 @@ export default function App() {
     event?.preventDefault()
     if (generating) return
     if (!image) return setFormError('Add an image first.')
-    if (!prompt.trim()) return setFormError('Describe the motion you want.')
+    if (!prompt.trim()) return setFormError(copy.emptyPrompt)
+
+    if (activeMode === 'edit') return submitEdit(image)
 
     const supportsSeed = health?.capabilities.supports_seed ?? false
     const seedNumber = !supportsSeed || seed.trim() === '' ? null : Number(seed)
@@ -152,6 +189,39 @@ export default function App() {
     }
   }
 
+  async function submitEdit(image: SelectedImage) {
+    // xAI refuses tiny images; catch that here instead of after an upload.
+    const minPixels = editCaps?.min_pixels ?? 0
+    if (image.width && image.height && (image.width * image.height < minPixels || Math.min(image.width, image.height) < MIN_SIDE_PIXELS)) {
+      return setFormError(
+        `This image is too small to edit (${image.width} × ${image.height}). It needs at least ${minPixels} pixels, e.g. 23 × 23.`,
+      )
+    }
+
+    setFormError(null)
+    setSubmitting(true)
+    setPickedJob(null)
+    revealResult()
+    try {
+      const { job_id } = await createEdit(image.file, prompt.trim(), editQuality)
+      setActiveJobId(job_id)
+      loadHistory()
+    } catch (error) {
+      setFormError(error instanceof ApiError ? error.message : 'Something went wrong. Try again.')
+    } finally {
+      setSubmitting(false)
+    }
+  }
+
+  /** "Animate this": load an edited image into the form as the photo for a new video. */
+  async function handleAnimate(job: Job) {
+    const file = await fetchResultFile(job)
+    setImage(file)
+    setMode('video')
+    setFormError(null)
+    window.scrollTo({ top: 0, behavior: scrollBehavior() })
+  }
+
   function handlePick(job: Job) {
     setPickedJob(job.id === activeJobId ? null : job)
     if (isDesktop()) window.scrollTo({ top: 0, behavior: scrollBehavior() })
@@ -170,7 +240,7 @@ export default function App() {
   let generateHint: string | null = null
   if (!generating) {
     if (waitingForApi) generateHint = 'Settings appear once the API is back.'
-    else if (!image || !prompt.trim()) generateHint = 'Add a photo and a prompt to generate.'
+    else if (!image || !prompt.trim()) generateHint = copy.hint
   }
 
   let generateClass = 'bg-line text-faint cursor-not-allowed'
@@ -187,7 +257,18 @@ export default function App() {
 
           <div className="flex flex-col gap-4 lg:grid lg:grid-cols-[minmax(0,380px)_minmax(0,1fr)] lg:items-start lg:gap-6 xl:grid-cols-[420px_minmax(0,1fr)]">
             <form onSubmit={handleSubmit} aria-busy={generating} className={`${card} flex flex-col gap-5 lg:sticky lg:top-6`}>
-              <h2 className={cardHeading}>New video</h2>
+              <h2 className={cardHeading}>{copy.heading}</h2>
+
+              {editCaps && (
+                <ModeSwitch
+                  mode={activeMode}
+                  disabled={generating}
+                  onChange={(next) => {
+                    setMode(next)
+                    setFormError(null)
+                  }}
+                />
+              )}
 
               <ImageDropzone
                 file={image?.file ?? null}
@@ -204,7 +285,7 @@ export default function App() {
               <div className="flex flex-col gap-2">
                 <div className="flex items-baseline justify-between">
                   <label htmlFor="prompt" className="text-sm font-semibold">
-                    Motion prompt
+                    {copy.promptLabel}
                   </label>
                   <span
                     className={`text-[13px] tabular-nums ${
@@ -224,12 +305,23 @@ export default function App() {
                   onKeyDown={(e) => {
                     if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) handleSubmit()
                   }}
-                  placeholder="The person smiles and slowly turns their head"
+                  placeholder={copy.placeholder}
                   className="block min-h-28 w-full resize-y rounded-field border border-line-strong bg-surface px-3.5 py-3 text-base leading-[1.45] focus:border-ink focus:outline-3 focus:outline-offset-0 focus:outline-line disabled:resize-none disabled:border-line disabled:bg-paper-2 disabled:text-muted lg:text-[15px]"
                 />
               </div>
 
-              {health && (
+              {health && activeMode === 'edit' && editCaps && (
+                <EditSettingsPanel
+                  caps={editCaps}
+                  open={settingsOpen}
+                  onToggle={setSettingsOpen}
+                  quality={editQuality}
+                  onQualityChange={setEditQuality}
+                  disabled={generating}
+                />
+              )}
+
+              {health && activeMode === 'video' && (
                 <SettingsPanel
                   caps={health.capabilities}
                   open={settingsOpen}
@@ -256,10 +348,10 @@ export default function App() {
                   {generating ? (
                     <>
                       <Spinner size={18} />
-                      Generating…
+                      {copy.busy}
                     </>
                   ) : (
-                    'Generate'
+                    copy.action
                   )}
                 </button>
                 {generateHint ? (
@@ -281,8 +373,11 @@ export default function App() {
               uploadFile={image?.file ?? null}
               connectionLost={!pickedJob && connectionLost}
               caps={health?.capabilities ?? null}
+              editCaps={editCaps}
               providerName={health?.provider ?? null}
+              mode={activeMode}
               onReuseSeed={handleReuseSeed}
+              onAnimate={handleAnimate}
             />
           </div>
 

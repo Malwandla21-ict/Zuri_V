@@ -1,9 +1,10 @@
 import { useEffect, useState, type ReactNode, type Ref } from 'react'
-import { downloadVideo, mediaUrl, type Capabilities, type Job } from '../lib/api'
+import { downloadResult, mediaUrl, resultUrl, type Capabilities, type ImageEditCapabilities, type Job } from '../lib/api'
 import { formatBytes, formatClock } from '../lib/format'
 import { card, cardHeading, primaryButton, secondaryButton } from '../lib/ui'
 import { FieldError } from './FieldError'
 import { AlertCircleIcon, DownloadIcon, GhostMark, Spinner, WifiOffIcon } from './icons'
+import type { Mode } from './ModeSwitch'
 
 interface Props {
   ref?: Ref<HTMLElement>
@@ -13,14 +14,24 @@ interface Props {
   uploadFile: File | null
   connectionLost: boolean
   caps: Capabilities | null
+  editCaps: ImageEditCapabilities | null
   providerName: string | null
+  /** The form's mode, for the empty placeholder. */
+  mode: Mode
   onReuseSeed: (seed: number) => void
+  /** Use an edited image as the photo for a new video. */
+  onAnimate: (job: Job) => Promise<void>
 }
 
 const WAIT_HINTS: Record<string, string> = {
   mock: 'The mock provider takes a few seconds.',
   hf_space: 'This usually takes 1–5 minutes.',
   xai: 'This can take a few minutes.',
+}
+
+const EDIT_WAIT_HINTS: Record<string, string> = {
+  mock: 'The mock provider takes a few seconds.',
+  xai: 'This usually takes under a minute.',
 }
 
 const ERROR_TITLES: Record<string, string> = {
@@ -38,7 +49,18 @@ export function JobStage({ ref, ...props }: Props) {
   )
 }
 
-function StageContent({ job, submitting, uploadFile, connectionLost, caps, providerName, onReuseSeed }: Omit<Props, 'ref'>) {
+function StageContent({
+  job,
+  submitting,
+  uploadFile,
+  connectionLost,
+  caps,
+  editCaps,
+  providerName,
+  mode,
+  onReuseSeed,
+  onAnimate,
+}: Omit<Props, 'ref'>) {
   if (submitting) {
     return (
       <CenteredBox>
@@ -56,8 +78,19 @@ function StageContent({ job, submitting, uploadFile, connectionLost, caps, provi
     return (
       <CenteredBox>
         <GhostMark className="size-9 lg:size-12" />
-        <p className="text-[15px] text-muted lg:text-base">The video will appear here.</p>
+        <p className="text-[15px] text-muted lg:text-base">
+          {mode === 'edit' ? 'The edited image will appear here.' : 'The video will appear here.'}
+        </p>
       </CenteredBox>
+    )
+  }
+  if (job.status === 'done' && job.kind === 'image') {
+    return (
+      <ImageResult
+        job={job}
+        qualityLabel={editCaps?.qualities.find((q) => q.id === job.quality)?.label.split(' · ')[0] ?? job.quality}
+        onAnimate={onAnimate}
+      />
     )
   }
   if (job.status === 'done') {
@@ -81,7 +114,7 @@ function StageContent({ job, submitting, uploadFile, connectionLost, caps, provi
           className="flex min-h-[183px] flex-col justify-center gap-2 rounded-box border border-danger-line bg-danger-bg p-[18px] lg:aspect-video lg:px-16 lg:py-12"
         >
           <AlertCircleIcon size={24} className="text-danger" />
-          <p className="text-[17px] font-semibold text-danger-ink">{ERROR_TITLES[job.error_code ?? ''] ?? 'Generation failed'}</p>
+          <p className="text-[17px] font-semibold text-danger-ink">{ERROR_TITLES[job.error_code ?? ''] ?? (job.kind === 'image' ? 'Edit failed' : 'Generation failed')}</p>
           {job.error_message && <p className="text-sm leading-[1.45] text-danger-ink">{job.error_message}</p>}
         </div>
         <SourceRow job={job} />
@@ -137,7 +170,7 @@ function InProgress({ job }: { job: Job }) {
       <div className="flex items-center justify-between gap-3">
         <span className="inline-flex items-center gap-2 text-[15px] font-semibold lg:text-[17px]">
           <span aria-hidden="true" className={`size-2 rounded-full lg:size-[9px] ${queued ? 'bg-faint' : 'bg-accent'}`} />
-          {queued ? 'Waiting in queue' : 'Generating'}
+          {queued ? 'Waiting in queue' : job.kind === 'image' ? 'Editing' : 'Generating'}
         </span>
         <span className="text-[15px] font-semibold tabular-nums lg:text-[17px]">{formatClock(elapsed)}</span>
       </div>
@@ -164,7 +197,9 @@ function InProgress({ job }: { job: Job }) {
           <div className="h-full rounded-full bg-accent transition-[width] duration-500" style={{ width: `${progress}%` }} />
         )}
       </div>
-      <p className="text-sm text-muted lg:text-[15px]">{WAIT_HINTS[job.provider] ?? 'This can take a few minutes.'}</p>
+      <p className="text-sm text-muted lg:text-[15px]">
+        {(job.kind === 'image' ? EDIT_WAIT_HINTS : WAIT_HINTS)[job.provider] ?? 'This can take a few minutes.'}
+      </p>
     </div>
   )
 }
@@ -228,7 +263,7 @@ function Result({
           <button
             type="button"
             onClick={() =>
-              downloadVideo(job)
+              downloadResult(job)
                 .then(() => setDownloadError(null))
                 .catch((e: Error) => setDownloadError(e.message))
             }
@@ -240,6 +275,75 @@ function Result({
         </div>
       </div>
       {downloadError && <FieldError>{downloadError}</FieldError>}
+    </>
+  )
+}
+
+function ImageResult({
+  job,
+  qualityLabel,
+  onAnimate,
+}: {
+  job: Job
+  qualityLabel: string | null
+  onAnimate: (job: Job) => Promise<void>
+}) {
+  const [error, setError] = useState<string | null>(null)
+  const [loadingAnimate, setLoadingAnimate] = useState(false)
+
+  const url = resultUrl(job)!
+  const format = url.split('.').pop()?.toUpperCase().replace('JPEG', 'JPG') ?? ''
+  const details = [qualityLabel, job.cost_usd !== null ? `$${job.cost_usd.toFixed(2)}` : null].filter(Boolean)
+
+  return (
+    <>
+      <div className="flex justify-center overflow-hidden rounded-box bg-sunken">
+        <img key={job.id} src={url} alt={`Edited image: ${job.prompt}`} className="block max-h-[70svh] w-auto max-w-full object-contain" />
+      </div>
+      <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between lg:gap-6">
+        <div className="flex min-w-0 items-start gap-3">
+          <img
+            src={mediaUrl(job.image_url)}
+            alt="Original"
+            title="Original"
+            className="size-12 shrink-0 rounded-lg bg-sunken object-cover"
+          />
+          <div className="flex min-w-0 flex-col gap-1">
+            <p className="text-base leading-[1.45]">{job.prompt}</p>
+            {details.length > 0 && <p className="text-sm text-muted tabular-nums">{details.join(' · ')}</p>}
+          </div>
+        </div>
+        <div className="grid shrink-0 grid-cols-2 gap-2 lg:flex">
+          <button
+            type="button"
+            disabled={loadingAnimate}
+            onClick={() => {
+              setLoadingAnimate(true)
+              onAnimate(job)
+                .then(() => setError(null))
+                .catch((e: Error) => setError(e.message))
+                .finally(() => setLoadingAnimate(false))
+            }}
+            className={`${secondaryButton} order-2 h-12 rounded-box px-2 text-[15px] whitespace-nowrap lg:order-1 lg:h-11 lg:px-[18px]`}
+          >
+            {loadingAnimate && <Spinner size={16} />}
+            Animate this
+          </button>
+          <button
+            type="button"
+            onClick={() =>
+              downloadResult(job)
+                .then(() => setError(null))
+                .catch((e: Error) => setError(e.message))
+            }
+            className={`${primaryButton} order-1 h-12 px-2 text-[15px] whitespace-nowrap lg:order-2 lg:h-11 lg:px-[18px]`}
+          >
+            <DownloadIcon size={18} />
+            Download {format}
+          </button>
+        </div>
+      </div>
+      {error && <FieldError>{error}</FieldError>}
     </>
   )
 }

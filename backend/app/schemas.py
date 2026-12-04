@@ -7,14 +7,16 @@ from typing import Any, Literal
 
 from pydantic import BaseModel
 
-from .providers import Capabilities
+from .providers import Capabilities, ImageEditCapabilities
 
 JobStatus = Literal["queued", "running", "done", "failed"]
+JobKind = Literal["video", "image"]
 
 
 class JobOut(BaseModel):
     id: str
     status: JobStatus
+    kind: JobKind  # "image" = an image edit
     prompt: str
     provider: str
     duration_seconds: float
@@ -27,6 +29,7 @@ class JobOut(BaseModel):
     # Relative URLs, e.g. "/media/videos/abc.mp4". The frontend adds the API's base URL.
     image_url: str
     video_url: str | None = None
+    edited_image_url: str | None = None
     created_at: str
     updated_at: str
 
@@ -35,6 +38,7 @@ class JobOut(BaseModel):
         return cls(
             id=row["id"],
             status=row["status"],
+            kind=row["kind"],
             prompt=row["prompt"],
             provider=row["provider"],
             duration_seconds=row["duration_seconds"],
@@ -46,6 +50,7 @@ class JobOut(BaseModel):
             error_message=row["error_message"],
             image_url=f"/media/uploads/{row['image_filename']}",
             video_url=f"/media/videos/{row['video_filename']}" if row["video_filename"] else None,
+            edited_image_url=f"/media/edits/{row['edited_filename']}" if row["edited_filename"] else None,
             created_at=row["created_at"],
             updated_at=row["updated_at"],
         )
@@ -60,6 +65,14 @@ class QualityOut(BaseModel):
     id: str
     label: str
     usd_per_second: float | None = None
+    usd_per_image: float | None = None
+
+
+def _qualities_out(qualities) -> list[QualityOut]:
+    return [
+        QualityOut(id=q.id, label=q.label, usd_per_second=q.usd_per_second, usd_per_image=q.usd_per_image)
+        for q in qualities
+    ]
 
 
 class CapabilitiesOut(BaseModel):
@@ -82,11 +95,23 @@ class CapabilitiesOut(BaseModel):
             supports_seed=caps.supports_seed,
             has_audio=caps.has_audio,
             cost_basis=caps.cost_basis,
-            qualities=[QualityOut(id=q.id, label=q.label, usd_per_second=q.usd_per_second) for q in caps.qualities],
+            qualities=_qualities_out(caps.qualities),
         )
+
+
+class ImageEditCapabilitiesOut(BaseModel):
+    cost_basis: Literal["free", "usd"]
+    qualities: list[QualityOut]
+    min_pixels: int  # smallest input image the service accepts (width x height)
+
+    @classmethod
+    def from_capabilities(cls, caps: ImageEditCapabilities) -> "ImageEditCapabilitiesOut":
+        return cls(cost_basis=caps.cost_basis, qualities=_qualities_out(caps.qualities), min_pixels=caps.min_pixels)
 
 
 class Health(BaseModel):
     status: Literal["ok"]
     provider: str
     capabilities: CapabilitiesOut
+    # None when the active provider can't edit images (the UI then hides the Edit mode).
+    image_edit: ImageEditCapabilitiesOut | None = None

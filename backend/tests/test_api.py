@@ -158,6 +158,8 @@ def test_migration_adds_new_columns_to_an_old_database(tmp_path, monkeypatch):
     job = db.get_job("old")
     assert job["duration_seconds"] == 2.0  # filled in by the column default
     assert job["seed"] is None
+    assert job["kind"] == "video"  # old jobs were all videos
+    assert job["edited_filename"] is None
 
 
 @pytest.mark.parametrize(
@@ -179,3 +181,75 @@ def test_content_blocked_error_code(client, png):
     job = client.get(f"/api/jobs/{job_id}").json()
     assert job["status"] == "failed"
     assert job["error_code"] == "content_blocked"
+
+
+# ---------- Image editing ----------
+
+
+def edit(client, png, prompt="make it an oil painting", **extra):
+    return client.post(
+        "/api/edits",
+        files={"image": ("cat.png", png, "image/png")},
+        data={"prompt": prompt, **extra},
+    )
+
+
+def test_health_offers_image_editing(client):
+    image_edit = client.get("/api/health").json()["image_edit"]
+    assert image_edit == {"cost_basis": "free", "qualities": [], "min_pixels": 512}
+
+
+def test_edit_lifecycle_ends_with_an_image(client, png):
+    response = edit(client, png)
+    assert response.status_code == 202
+    job_id = response.json()["job_id"]
+
+    job = client.get(f"/api/jobs/{job_id}").json()
+    assert job["status"] == "done"
+    assert job["kind"] == "image"
+    assert job["video_url"] is None
+    assert job["edited_image_url"] == f"/media/edits/{job_id}.png"
+
+    edited = client.get(job["edited_image_url"])
+    assert edited.status_code == 200
+    assert edited.content == png  # the mock hands the image back unchanged
+
+
+def test_edits_show_up_in_history_next_to_videos(client, png):
+    video_id = create(client, png).json()["job_id"]
+    edit_id = edit(client, png).json()["job_id"]
+    kinds = {job["id"]: job["kind"] for job in client.get("/api/jobs").json()}
+    assert kinds[video_id] == "video"
+    assert kinds[edit_id] == "image"
+
+
+def test_edit_failures_use_the_same_error_codes(client, png):
+    job_id = edit(client, png, "make it pop [blocked]").json()["job_id"]
+    job = client.get(f"/api/jobs/{job_id}").json()
+    assert job["status"] == "failed"
+    assert job["error_code"] == "content_blocked"
+    assert job["edited_image_url"] is None
+
+
+@pytest.mark.parametrize(
+    "files,data,code",
+    [
+        ({"image": ("notes.txt", b"hello", "text/plain")}, {"prompt": "edit"}, 415),
+        ({"image": ("cat.png", b"png", "image/png")}, {"prompt": "  "}, 422),
+        ({"image": ("cat.png", b"png", "image/png")}, {"prompt": "edit", "quality": "best"}, 422),
+    ],
+)
+def test_bad_edit_requests_are_rejected(client, files, data, code):
+    assert client.post("/api/edits", files=files, data=data).status_code == code
+
+
+def test_edit_is_refused_when_the_provider_cant_edit(client, png):
+    editor = client.app.state.image_editor
+    client.app.state.image_editor = None  # like AI_PROVIDER=hf_space
+    try:
+        assert client.get("/api/health").json()["image_edit"] is None
+        response = edit(client, png)
+        assert response.status_code == 400
+        assert "can't edit images" in response.json()["detail"]
+    finally:
+        client.app.state.image_editor = editor

@@ -39,7 +39,8 @@ class ContentBlockedError(ProviderError):
 class QualityOption:
     id: str
     label: str
-    usd_per_second: float | None = None
+    usd_per_second: float | None = None  # videos are billed per second...
+    usd_per_image: float | None = None  # ...edited images per image
 
 
 @dataclass(frozen=True)
@@ -99,4 +100,47 @@ class VideoProvider(ABC):
         calls it in a background thread so the API stays responsive.
         Call `on_progress(percent)` if the service reports progress.
         Raise a ProviderError subclass with a user-friendly message on failure.
+        """
+
+
+# ---------------------------------------------------------------------------
+# Image editing: a second, optional job type. A provider that can edit images
+# offers an ImageEditor next to its VideoProvider (see providers/__init__.py).
+# ---------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class ImageEditCapabilities:
+    cost_basis: Literal["free", "usd"]
+    qualities: tuple[QualityOption, ...] = ()
+    min_pixels: int = 0  # smallest input the service accepts (width x height)
+
+    def quality(self, quality_id: str | None) -> QualityOption | None:
+        """Look up a quality by id; None picks the first (default) one."""
+        if not self.qualities:
+            return None
+        if quality_id is None:
+            return self.qualities[0]
+        return next((q for q in self.qualities if q.id == quality_id), None)
+
+
+@dataclass(frozen=True)
+class ImageEditResult:
+    content: bytes  # the edited image file
+    extension: str  # ".jpg", ".png" or ".webp", from the type the service sent back
+    cost_usd: float | None = None
+
+
+class ImageEditor(ABC):
+    name: str = "base"
+    capabilities: ImageEditCapabilities
+
+    @abstractmethod
+    def edit(self, image_path: Path, prompt: str, quality: str | None) -> ImageEditResult:
+        """
+        Apply the instruction in `prompt` to the image at `image_path`.
+
+        Blocking, like VideoProvider.generate(); the job runner calls it in a
+        background thread. Raise a ProviderError subclass with a user-friendly
+        message on failure.
         """

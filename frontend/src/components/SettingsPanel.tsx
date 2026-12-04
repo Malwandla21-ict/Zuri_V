@@ -1,5 +1,5 @@
 import type { CSSProperties } from 'react'
-import type { Capabilities, QualityOption } from '../lib/api'
+import type { Capabilities, ImageEditCapabilities, QualityOption } from '../lib/api'
 import { estimateGpuSeconds, outputSize } from '../lib/estimate'
 import { formatSeconds } from '../lib/format'
 import { ChevronIcon } from './icons'
@@ -136,9 +136,7 @@ function QualityCard({
 }) {
   // Backend labels look like "Draft · 720p": the name, then the details.
   const [name, ...rest] = option.label.split(' · ')
-  const details = [...rest, option.usd_per_second !== null ? `$${option.usd_per_second.toFixed(2)}/s` : null]
-    .filter(Boolean)
-    .join(' · ')
+  const details = [...rest, priceLabel(option)].filter(Boolean).join(' · ')
 
   return (
     <label
@@ -160,6 +158,70 @@ function QualityCard({
         {details && <span className="text-[13px] text-muted">{details}</span>}
       </span>
     </label>
+  )
+}
+
+/** "$0.02/s" for video qualities, "$0.04/image" for image-edit qualities. */
+function priceLabel(option: QualityOption): string | null {
+  if (option.usd_per_second !== null) return `$${option.usd_per_second.toFixed(2)}/s`
+  if (option.usd_per_image !== null) return `$${option.usd_per_image.toFixed(2)}/image`
+  return null
+}
+
+interface EditProps {
+  caps: ImageEditCapabilities
+  open: boolean
+  onToggle: (open: boolean) => void
+  quality: string | null
+  onQualityChange: (quality: string) => void
+  disabled?: boolean
+}
+
+/** Settings for Edit image mode: just the quality (and its price), from GET /api/health image_edit. */
+export function EditSettingsPanel({ caps, open, onToggle, quality, onQualityChange, disabled }: EditProps) {
+  const selected = caps.qualities.find((q) => q.id === quality)
+  const price = selected?.usd_per_image ?? null
+  const summary = selected ? [selected.label.split(' · ')[0], price !== null ? `$${price.toFixed(2)}` : null] : ['Free']
+  const amount = 'font-semibold text-ink'
+
+  return (
+    <details open={open} onToggle={(e) => onToggle(e.currentTarget.open)} className="rounded-box border border-line">
+      <summary className="flex h-[52px] cursor-pointer items-center justify-between gap-3 rounded-box px-3.5 lg:h-12">
+        <span className="flex min-w-0 items-baseline gap-2">
+          <span className="text-[15px] font-semibold">Settings</span>
+          <span className="truncate text-sm text-muted tabular-nums">{summary.filter(Boolean).join(' · ')}</span>
+        </span>
+        <ChevronIcon up={open} size={20} className="shrink-0 text-muted" />
+      </summary>
+
+      <div className="flex flex-col gap-5 border-t border-line px-3.5 py-4">
+        {caps.qualities.length > 0 && (
+          <fieldset className="min-w-0">
+            <legend className="mb-2 text-sm font-semibold">Quality</legend>
+            <div className="grid grid-cols-2 gap-2">
+              {caps.qualities.map((option) => (
+                <QualityCard
+                  key={option.id}
+                  option={option}
+                  checked={quality === option.id}
+                  disabled={disabled}
+                  onChange={() => onQualityChange(option.id)}
+                />
+              ))}
+            </div>
+          </fieldset>
+        )}
+        <p className="text-sm text-muted">
+          {caps.cost_basis === 'usd' && price !== null ? (
+            <>
+              Costs about <strong className={amount}>${price.toFixed(2)}</strong> per edited image
+            </>
+          ) : (
+            'Free (mock provider returns your image unchanged).'
+          )}
+        </p>
+      </div>
+    </details>
   )
 }
 

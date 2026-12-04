@@ -9,12 +9,15 @@
 const API_URL = import.meta.env.DEV ? '' : (import.meta.env.VITE_API_URL ?? '').replace(/\/+$/, '')
 
 export type JobStatus = 'queued' | 'running' | 'done' | 'failed'
+/** "image" is an image edit; "video" is image-to-video. */
+export type JobKind = 'video' | 'image'
 export type ErrorCode = 'quota_exceeded' | 'content_blocked' | 'provider_error' | 'internal_error'
 
 // Mirrors JobOut in backend/app/schemas.py
 export interface Job {
   id: string
   status: JobStatus
+  kind: JobKind
   prompt: string
   provider: string
   duration_seconds: number
@@ -26,6 +29,7 @@ export interface Job {
   error_message: string | null
   image_url: string
   video_url: string | null
+  edited_image_url: string | null
   created_at: string
   updated_at: string
 }
@@ -34,6 +38,7 @@ export interface QualityOption {
   id: string
   label: string
   usd_per_second: number | null
+  usd_per_image: number | null
 }
 
 /** What the active provider supports. Mirrors CapabilitiesOut in backend/app/schemas.py */
@@ -48,10 +53,20 @@ export interface Capabilities {
   qualities: QualityOption[]
 }
 
+/** What the active provider's image editor supports. Mirrors ImageEditCapabilitiesOut. */
+export interface ImageEditCapabilities {
+  cost_basis: 'free' | 'usd'
+  qualities: QualityOption[]
+  /** Smallest input image the service accepts, as width × height. */
+  min_pixels: number
+}
+
 export interface Health {
   status: 'ok'
   provider: string
   capabilities: Capabilities
+  /** null when the active provider can't edit images. */
+  image_edit: ImageEditCapabilities | null
 }
 
 /** An error with a message that is safe to show to the user. */
@@ -120,6 +135,15 @@ export function createJob(
   return request('/api/jobs', { method: 'POST', body: form })
 }
 
+/** Start an image edit. Poll it with getJob() like a video job. */
+export function createEdit(image: File, prompt: string, quality: string | null): Promise<{ job_id: string; status: JobStatus }> {
+  const form = new FormData()
+  form.append('image', image)
+  form.append('prompt', prompt)
+  if (quality !== null) form.append('quality', quality)
+  return request('/api/edits', { method: 'POST', body: form })
+}
+
 export function getJob(id: string): Promise<Job> {
   return request<Job>(`/api/jobs/${encodeURIComponent(id)}`)
 }
@@ -128,18 +152,38 @@ export function listJobs(limit = 24): Promise<Job[]> {
   return request<Job[]>(`/api/jobs?limit=${limit}`)
 }
 
+/** The finished file of a job: the video, or the edited image. */
+export function resultUrl(job: Job): string | null {
+  const path = job.kind === 'image' ? job.edited_image_url : job.video_url
+  return path ? mediaUrl(path) : null
+}
+
+/** Fetch a job's result as a File, e.g. to animate an edited image. */
+export async function fetchResultFile(job: Job): Promise<File> {
+  const url = resultUrl(job)
+  const response = url ? await fetch(url) : null
+  if (!response?.ok) throw new ApiError("Couldn't load the image. Please try again.", response?.status ?? 0)
+  const blob = await response.blob()
+  return new File([blob], `zuri-${job.id.slice(0, 8)}${extensionOf(url!)}`, { type: blob.type })
+}
+
 /**
- * Download a video. A plain <a download> link is ignored by browsers when the
- * file lives on another domain (our API), so we fetch it and save the bytes.
+ * Download a job's result. A plain <a download> link is ignored by browsers when
+ * the file lives on another domain (our API), so we fetch it and save the bytes.
  */
-export async function downloadVideo(job: Job): Promise<void> {
-  if (!job.video_url) return
-  const response = await fetch(mediaUrl(job.video_url))
+export async function downloadResult(job: Job): Promise<void> {
+  const url = resultUrl(job)
+  if (!url) return
+  const response = await fetch(url)
   if (!response.ok) throw new ApiError('Download failed. Please try again.', response.status)
   const blobUrl = URL.createObjectURL(await response.blob())
   const link = document.createElement('a')
   link.href = blobUrl
-  link.download = `zuri-${job.id.slice(0, 8)}.mp4`
+  link.download = `zuri-${job.id.slice(0, 8)}${extensionOf(url)}`
   link.click()
   URL.revokeObjectURL(blobUrl)
+}
+
+function extensionOf(url: string): string {
+  return url.match(/\.[a-z0-9]+$/i)?.[0] ?? ''
 }
