@@ -1,7 +1,7 @@
 # Zuri_V backend
 
-FastAPI service that turns an image + motion prompt into a short video.
-Generation takes minutes, so it runs as a **background job** that the frontend polls.
+FastAPI service that turns an image + motion prompt into a short video, or edits an image from a
+text instruction. Both run as **background jobs** that the frontend polls.
 
 ## Structure
 
@@ -15,17 +15,17 @@ backend/
 │   ├── config.py        settings from environment variables
 │   ├── assets/          sample video for the mock provider
 │   └── providers/       swappable AI services
-│       ├── base.py      VideoProvider interface, capabilities, error types
+│       ├── base.py      VideoProvider and ImageEditor interfaces, capabilities, error types
 │       ├── mock.py      fake AI for UI work (free)
 │       ├── hf_space.py  Wan 2.2 Space via gradio_client (free quota)
-│       └── xai.py       Grok Imagine via xAI's paid API
+│       └── xai.py       Grok Imagine via xAI's paid API (videos and image edits)
 ├── scripts/
 │   ├── generate_once.py    Phase 1 standalone test
 │   └── deploy_space.py     upload to the Hugging Face Space
 ├── space/README.md      the Space's README (config header for Hugging Face)
 ├── Dockerfile           container the Space builds and runs
 ├── tests/               pytest suite (runs on the mock provider)
-└── data/                created at runtime: zuri.db, uploads/, videos/ (git-ignored)
+└── data/                created at runtime: zuri.db, uploads/, videos/, edits/ (git-ignored)
 ```
 
 ## API
@@ -33,14 +33,17 @@ backend/
 | Method | Path              | What it does                                           |
 | ------ | ----------------- | ------------------------------------------------------ |
 | POST   | `/api/jobs`       | multipart `image`, `prompt`, optional `duration_seconds`, `seed`, `quality` → `202 {job_id}` |
-| GET    | `/api/jobs/{id}`  | status `queued`/`running`/`done`/`failed`, progress, cost, error, URLs |
+| POST   | `/api/edits`      | multipart `image`, `prompt`, optional `quality` → `202 {job_id}` (an image-edit job) |
+| GET    | `/api/jobs/{id}`  | status `queued`/`running`/`done`/`failed`, `kind` (`video`/`image`), progress, cost, error, URLs |
 | GET    | `/api/jobs`       | history, newest first (`?limit=50`)                    |
-| GET    | `/api/health`     | `{status, provider, capabilities}`                     |
+| GET    | `/api/health`     | `{status, provider, capabilities, image_edit}`         |
 | GET    | `/media/videos/…` | generated videos (static files)                        |
 | GET    | `/media/uploads/…`| uploaded images (static files)                         |
+| GET    | `/media/edits/…`  | edited images (static files)                           |
 
 `capabilities` tells the frontend what the active provider supports (length range, seed,
 audio, quality options, how it's charged). `POST /api/jobs` validates against it.
+`image_edit` does the same for image editing, or is `null` when the provider can't edit images.
 
 Failed jobs carry an `error_code` (`quota_exceeded`, `content_blocked`, `provider_error`,
 `internal_error`) and a user-friendly `error_message`.
@@ -61,15 +64,18 @@ Open http://localhost:7860/docs. Settings come from the repo-root `.env` (see `.
 
 Set `AI_PROVIDER` in `.env`:
 
-| Provider   | Length  | Audio | Cost                          | Needs        |
-| ---------- | ------- | ----- | ----------------------------- | ------------ |
-| `mock`     | 1–15 s  | no    | free (sample clip)            | nothing      |
-| `hf_space` | 1–5 s   | no    | free, a few videos a day      | `HF_TOKEN`   |
-| `xai`      | 1–15 s  | yes   | $0.02/s (720p) or $0.08/s (1080p) | `XAI_API_KEY` |
+| Provider   | Length  | Audio | Cost                          | Image edits | Needs        |
+| ---------- | ------- | ----- | ----------------------------- | ----------- | ------------ |
+| `mock`     | 1–15 s  | no    | free (sample clip)            | free (image returned unchanged) | nothing |
+| `hf_space` | 1–5 s   | no    | free, a few videos a day      | not supported | `HF_TOKEN` |
+| `xai`      | 1–15 s  | yes   | $0.02/s (720p) or $0.08/s (1080p) | $0.02 (Standard) or $0.04 (Best) per image | `XAI_API_KEY` |
 
 - `mock`: put `[quota]`, `[blocked]` or `[fail]` in the prompt to simulate errors.
 - `xai`: Grok Imagine Video 1.5 (Draft = `-lite` at 720p, Best = full model at 1080p).
-  Prices from https://docs.grok.com/docs/models. The real cost of each video is recorded.
+  Image edits use `grok-imagine-image` (Standard) or `grok-imagine-image-2.0` (Best).
+  Prices from https://docs.grok.com/docs/models. The real cost of each job is recorded.
+  xAI needs input images of at least 512 pixels in total and at most 25 MB; the UI checks the
+  size first, and xAI's other refusals (content filter, credit, rate limits) become friendly errors.
   **The key spends money: run it locally only, don't deploy a public site with it.**
 
 ## Tests

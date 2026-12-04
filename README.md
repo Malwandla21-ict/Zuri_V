@@ -1,36 +1,160 @@
 # Zuri_V
 
-Turn a single image into a short AI-generated video, or edit the image with a text instruction
-("make it an oil painting") and then animate the result.
+Turn a photo into a short AI-generated video, or edit the photo with a text instruction
+("make it look like an oil painting") and then animate the result.
 
-Image editing needs a provider that supports it: `xai` (Grok Imagine, $0.02 or $0.04 per image) or
-`mock` (returns your image unchanged, free). The free Wan 2.2 Space only makes videos, so the
-Edit image mode is hidden when `AI_PROVIDER=hf_space`.
+![Choosing a photo, typing a motion prompt, watching progress, then switching to Edit image](docs/images/demo.gif)
 
-Work in progress, built in phases as a learning and portfolio project.
+A learning and portfolio project: a React frontend and a FastAPI backend, with the AI behind a
+small provider interface so the same app runs on a free GPU Space, a paid API, or a fake
+provider for development.
+
+## Features
+
+- **Animate a photo:** upload a JPEG, PNG or WebP, describe the motion, pick a length (and a
+  quality, where the provider has them) and get an MP4 back.
+- **Edit a photo:** describe a change and get the edited image; **Animate this** sends it
+  straight into the video form.
+- **Background jobs with live progress:** the API answers at once and works in the background;
+  the page polls for progress, so a slow generation never times out a request.
+- **Honest costs:** every quality shows its price ($/second for video, $/image for edits) and
+  each finished job records what it actually cost.
+- **History** of every video and edit, kept in SQLite.
+- **Clear errors** for the things that really go wrong: out of quota or credit, blocked by the
+  content filter, image too small or too large, service unreachable.
+- **Works on a phone** on the same Wi-Fi, with the API keys staying on the PC.
+
+| Desktop | Phone | Edit image |
+| --- | --- | --- |
+| ![Desktop layout with a finished video](docs/images/desktop.png) | ![Phone layout with a finished video and history](docs/images/phone.png) | ![Edit image mode with a photo and an edit prompt](docs/images/edit-mode.png) |
+
+## How it works
+
+```mermaid
+flowchart LR
+    Browser["React app<br/>(Vite, Tailwind)"]
+    API["FastAPI<br/>routes + validation"]
+    Runner["Job runner<br/>(background thread,<br/>one job at a time)"]
+    DB[("SQLite<br/>job history")]
+    Files[("data/<br/>uploads, videos, edits")]
+    Providers{{"Provider interface"}}
+    Mock["mock<br/>(free, fake)"]
+    HF["hf_space<br/>Wan 2.2 on Hugging Face<br/>(free GPU quota)"]
+    XAI["xai<br/>Grok Imagine<br/>(paid API)"]
+
+    Browser -- "POST /api/jobs, /api/edits<br/>GET /api/jobs/{id}" --> API
+    API --> DB
+    API --> Files
+    API -- "starts" --> Runner
+    Runner --> Providers
+    Providers --> Mock
+    Providers --> HF
+    Providers --> XAI
+    Runner --> DB
+    Runner --> Files
+    Browser -- "GET /media/..." --> Files
+```
+
+Generating a video takes minutes, far longer than an HTTP request should stay open. So the API
+saves the job, answers `202 Accepted` with a job id straight away, and does the work in a
+background thread. The browser asks for the job's status every few seconds until it's done:
+
+```mermaid
+sequenceDiagram
+    participant B as Browser
+    participant A as API
+    participant R as Job runner
+    participant P as AI provider
+
+    B->>A: POST /api/jobs (photo, prompt, settings)
+    A->>A: validate, save upload, create job "queued"
+    A-->>B: 202 {job_id}
+    A->>R: run job in the background
+    R->>P: generate(photo, prompt, options)
+    loop every 3 s
+        B->>A: GET /api/jobs/{id}
+        A-->>B: status, progress %
+    end
+    P-->>R: video file and cost
+    R->>R: job "done" (or "failed" with a friendly message)
+    B->>A: GET /api/jobs/{id}
+    A-->>B: done, video_url
+    B->>A: GET /media/videos/{id}.mp4
+```
+
+Every AI service implements the same small interface (`backend/app/providers/base.py`): it
+declares its **capabilities** (length range, seed, sound, quality options and prices) and
+implements `generate()`, plus `edit()` if it can edit images. `GET /api/health` sends the
+capabilities to the frontend, which builds its controls from them, so adding a provider needs
+no frontend changes.
+
+| Provider   | Video length | Sound | Image editing | Cost |
+| ---------- | ------------ | ----- | ------------- | ---- |
+| `mock`     | 1–15 s       | no    | yes (returns the image unchanged) | free |
+| `hf_space` | 1–5 s        | no    | no            | free, a few videos a day |
+| `xai`      | 1–15 s       | yes   | yes           | video $0.02/s (720p) or $0.08/s (1080p); edits $0.02 or $0.04 per image |
 
 ## Stack
 
-| Part     | Tech                                             | Hosting (free)        |
-| -------- | ------------------------------------------------ | --------------------- |
-| Frontend | React + Vite + TypeScript + Tailwind CSS         | Vercel                |
-| Backend  | Python + FastAPI + SQLite                        | Hugging Face Spaces (Docker) |
-| AI       | Swappable providers: Wan 2.2 Space via `gradio_client` (free), Grok Imagine via xAI API (paid, local use) | Hugging Face (ZeroGPU) / xAI |
+| Part     | Tech |
+| -------- | ---- |
+| Frontend | React 19, Vite, TypeScript, Tailwind CSS v4 |
+| Backend  | Python 3.12, FastAPI, SQLite, httpx, `gradio_client` |
+| AI       | Wan 2.2 on a Hugging Face ZeroGPU Space, Grok Imagine via the xAI API |
+| Tests    | pytest with a fake xAI server (no network, no credit spent) |
 
 ## Repo layout
 
 ```
 Zuri_V/
-├── backend/    FastAPI API, job queue, swappable AI providers
-├── frontend/   React single-page app
-├── .env.example  template for local secrets (copy to .env)
-└── README.md
+├── backend/        FastAPI API, job runner, swappable AI providers, tests
+├── frontend/       React single-page app
+├── design/         UI spec, design tokens, brand assets and static mockups
+├── docs/           deployment guide and README images
+├── start-zuri.bat  starts backend and frontend (Windows)
+└── .env.example    template for local settings and secrets (copy to .env)
 ```
 
 ## Run it
 
-Double-click `start-zuri.bat` in the project folder. It opens two windows: the backend and the frontend.
-On this PC, open http://localhost:5173. Close both windows to stop.
+You need Python 3.12 and Node.js.
+
+1. Copy `.env.example` to `.env`. The default `AI_PROVIDER=mock` needs no keys.
+2. Install the backend:
+
+   ```powershell
+   cd backend
+   py -3.12 -m venv .venv
+   .\.venv\Scripts\Activate.ps1
+   pip install -r requirements-dev.txt
+   ```
+
+3. Install the frontend:
+
+   ```powershell
+   cd frontend
+   npm install
+   ```
+
+4. Double-click `start-zuri.bat`. It opens two windows, the backend and the frontend.
+   Open http://localhost:5173. Close both windows to stop.
+
+To use a real AI, set `AI_PROVIDER=hf_space` (free, needs `HF_TOKEN`) or `AI_PROVIDER=xai`
+(paid, needs `XAI_API_KEY`) in `.env` and restart. See [backend/README.md](backend/README.md) for
+the API and provider details.
+
+### Tests
+
+```powershell
+cd backend
+python -m pytest
+```
+
+```powershell
+cd frontend
+npm run lint
+npm run build
+```
 
 ### On your phone (same Wi-Fi)
 
@@ -53,9 +177,12 @@ Install [Tailscale](https://tailscale.com) (free for personal use) on the PC and
 sign in to the same account on both. Then open `http://<pc-name>:5173` on the phone from
 anywhere. The connection is private to your devices; nothing is exposed to the internet.
 
-## Deploy
+## Deploy (optional)
 
-Backend to a Hugging Face Docker Space, frontend to Vercel: see [docs/DEPLOY.md](docs/DEPLOY.md).
+The app runs locally. It is ready to deploy for free (backend to a Hugging Face Docker Space,
+frontend to Vercel) but isn't deployed: see [docs/DEPLOY.md](docs/DEPLOY.md). A public
+deployment must use `mock` or `hf_space`, never `xai`: the API has no login, so any visitor
+could spend the xAI credit.
 
 ## Roadmap
 
@@ -63,5 +190,13 @@ Backend to a Hugging Face Docker Space, frontend to Vercel: see [docs/DEPLOY.md]
 - [x] Phase 1: prove the AI works (standalone script)
 - [x] Phase 2: backend (FastAPI, jobs, providers, SQLite)
 - [x] Phase 3: frontend
-- [ ] Phase 4: deploy (HF Space + Vercel)
-- [ ] Phase 5: portfolio polish
+- [x] Phase 4: deployment setup (Dockerfile, deploy script, guide). Ready, intentionally not deployed.
+- [x] Phase 5: portfolio polish (README, diagrams, demo)
+- [x] Extras: xAI provider with sound, phone access, UI redesign, image editing
+
+## Limits
+
+- One generation runs at a time; extra jobs wait in a queue.
+- The free Hugging Face GPU quota allows only a few videos a day.
+- The demo GIF and screenshots use the mock provider, which returns a sample clip and leaves
+  edited images unchanged.
