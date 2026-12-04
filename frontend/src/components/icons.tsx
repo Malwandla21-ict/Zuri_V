@@ -1,0 +1,95 @@
+import type { ReactNode } from 'react'
+
+interface IconProps {
+  size?: number
+  className?: string
+}
+
+/** Inline stroke icons (24×24 viewBox). Stroke is 1.75, or 2 at 16–18 px. */
+function Icon({ size = 20, className, children }: IconProps & { children: ReactNode }) {
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={size <= 18 ? 2 : 1.75}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      className={className}
+    >
+      {children}
+    </svg>
+  )
+}
+
+export const UploadIcon = (p: IconProps) => (
+  <Icon {...p}>
+    <path d="M12 16V4M7 9l5-5 5 5M5 15v3a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-3" />
+  </Icon>
+)
+
+export const ChevronIcon = ({ up, ...p }: IconProps & { up?: boolean }) => (
+  <Icon {...p}>
+    <path d={up ? 'M6 15l6-6 6 6' : 'M6 9l6 6 6-6'} />
+  </Icon>
+)
+
+export const RefreshIcon = (p: IconProps) => (
+  <Icon {...p}>
+    <path d="M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7" />
+  </Icon>
+)
+
+export const DownloadIcon = (p: IconProps) => (
+  <Icon {...p}>
+    <path d="M12 4v12M7 11l5 5 5-5M5 20h14" />
+  </Icon>
+)
+
+export const AlertCircleIcon = (p: IconProps) => (
+  <Icon {...p}>
+    <circle cx="12" cy="12" r="9" />
+    <path d="M12 7.5v5.5M12 16.5v.01" />
+  </Icon>
+)
+
+export const WifiOffIcon = (p: IconProps) => (
+  <Icon {...p}>
+    <path d="M2 8.8a15 15 0 0 1 4.2-2.6M9.8 5.2A15 15 0 0 1 22 8.8M5 12.5a10 10 0 0 1 5.2-2.6M16.2 10.6A10 10 0 0 1 19 12.5M8.5 16a5 5 0 0 1 7 0M12 20h.01M3 3l18 18" />
+  </Icon>
+)
+
+/** Ring spinner. Rotation is skipped for people who prefer reduced motion. */
+export function Spinner({ size = 18, strokeWidth = 3, className = '' }: IconProps & { strokeWidth?: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" aria-hidden="true" className={`motion-safe:animate-spin ${className}`}>
+      <circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" strokeOpacity="0.3" strokeWidth={strokeWidth} />
+      <path d="M21 12a9 9 0 0 0-9-9" fill="none" stroke="currentColor" strokeWidth={strokeWidth} strokeLinecap="round" />
+    </svg>
+  )
+}
+
+/** The Zuri_V mark (design/brand/logo-mark-small.svg): three offset frames. */
+export function LogoMark({ className }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 64 64" aria-hidden="true" className={className}>
+      <rect x="8" y="10" width="34" height="26" rx="4" fill="none" stroke="#1A1916" strokeOpacity="0.28" strokeWidth="5" />
+      <rect x="16" y="20" width="34" height="26" rx="4" fill="#FFFFFF" stroke="#1A1916" strokeWidth="5" />
+      <rect x="24" y="30" width="34" height="26" rx="4" fill="#D9472B" />
+    </svg>
+  )
+}
+
+/** Greyed-out mark for the empty result box (sits on the paper background). */
+export function GhostMark({ className }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 64 64" aria-hidden="true" className={className}>
+      <rect x="8" y="10" width="34" height="26" rx="4" fill="none" stroke="#B5AFA5" strokeOpacity="0.6" strokeWidth="3.5" />
+      <rect x="16" y="20" width="34" height="26" rx="4" fill="#F6F4F0" stroke="#B5AFA5" strokeWidth="3.5" />
+      <rect x="24" y="30" width="34" height="26" rx="4" fill="#D3CFC7" />
+    </svg>
+  )
+}

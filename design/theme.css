@@ -1,0 +1,124 @@
+/*
+ * Zuri_V design tokens for Tailwind CSS v4.
+ *
+ * How to use: replace the contents of frontend/src/index.css with this file
+ * (it already starts with @import 'tailwindcss'), or copy the @theme and
+ * @layer blocks below the existing import.
+ *
+ * Utilities you get: bg-paper, bg-surface, text-ink, text-muted, border-line,
+ * border-line-strong, bg-accent, text-danger-ink, bg-danger-bg, rounded-card,
+ * rounded-field, rounded-button, font-sans (Archivo), etc.
+ */
+@import 'tailwindcss';
+
+@theme {
+  /* Type. Archivo is loaded in index.html (see DESIGN.md, "Fonts"). */
+  --font-sans: 'Archivo', ui-sans-serif, system-ui, 'Helvetica Neue', Arial, sans-serif;
+
+  /* Neutrals: warm, slightly yellow-grey. */
+  --color-ink: #1a1916;          /* text, primary button, slider, selected outline */
+  --color-ink-hover: #33312c;    /* primary button hover and busy state */
+  --color-muted: #67635c;        /* secondary text (6.0:1 on white, 5.4:1 on paper) */
+  --color-faint: #8a857c;        /* placeholders, disabled text, queued dot */
+  --color-line: #e6e3dd;         /* card borders, dividers, slider track */
+  --color-line-strong: #cfcac1;  /* input and secondary-button borders, dashed dropzone */
+  --color-paper: #f6f4f0;        /* page background, empty result box, pills */
+  --color-paper-2: #fbfaf8;      /* dropzone fill, selected radio card, disabled field */
+  --color-sunken: #efece6;       /* image preview backdrop, loading skeletons */
+  --color-surface: #ffffff;      /* cards, inputs */
+
+  /* The one brand accent. Logo, progress bar, "running" dot. Never under white text. */
+  --color-accent: #d9472b;
+
+  /* Status */
+  --color-ok: #1f8a4c;           /* provider-online dot */
+  --color-danger: #b42318;       /* error icons, dots, inline error text */
+  --color-danger-ink: #8c1d13;   /* text inside error boxes (8:1 on danger-bg) */
+  --color-danger-bg: #fcefed;
+  --color-danger-line: #f2c7c1;
+  --color-danger-button-line: #e3a69d;
+  --color-warn-ink: #7a4f00;     /* "Lost connection…" text */
+  --color-warn-bg: #fff6e0;
+
+  /* Radii */
+  --radius-card: 16px;    /* cards */
+  --radius-box: 12px;     /* result box, dropzone, settings, video, buttons (lg) */
+  --radius-field: 10px;   /* inputs, secondary buttons, quality cards, thumbnails */
+}
+
+@layer base {
+  html {
+    -webkit-text-size-adjust: 100%;
+  }
+  body {
+    @apply bg-paper font-sans text-ink antialiased;
+  }
+  :focus-visible {
+    outline: 2px solid var(--color-ink);
+    outline-offset: 2px;
+  }
+  /* <details> settings panel: hide the default disclosure triangle. */
+  summary {
+    list-style: none;
+  }
+  summary::-webkit-details-marker {
+    display: none;
+  }
+  textarea::placeholder,
+  input::placeholder {
+    color: var(--color-faint);
+  }
+}
+
+@layer components {
+  /*
+   * Length slider. Set the filled part with an inline CSS variable:
+   *   style={{ '--fill': `${((value - min) / (max - min)) * 100}%` } as React.CSSProperties}
+   */
+  .zv-range {
+    -webkit-appearance: none;
+    appearance: none;
+    width: 100%;
+    height: 24px;
+    margin: 0;
+    background: transparent;
+    cursor: pointer;
+  }
+  .zv-range::-webkit-slider-runnable-track {
+    height: 4px;
+    border-radius: 2px;
+    background: linear-gradient(to right, var(--color-ink) var(--fill, 0%), var(--color-line) var(--fill, 0%));
+  }
+  .zv-range::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    width: 22px;
+    height: 22px;
+    margin-top: -9px;
+    border-radius: 50%;
+    background: var(--color-surface);
+    border: 2px solid var(--color-ink);
+    box-sizing: border-box;
+  }
+  .zv-range::-moz-range-track {
+    height: 4px;
+    border-radius: 2px;
+    background: var(--color-line);
+  }
+  .zv-range::-moz-range-progress {
+    height: 4px;
+    border-radius: 2px;
+    background: var(--color-ink);
+  }
+  .zv-range::-moz-range-thumb {
+    width: 22px;
+    height: 22px;
+    border-radius: 50%;
+    background: var(--color-surface);
+    border: 2px solid var(--color-ink);
+    box-sizing: border-box;
+  }
+  .zv-range:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+  }
+}

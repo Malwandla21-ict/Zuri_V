@@ -1,9 +1,16 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useState, type ReactNode, type Ref } from 'react'
 import { downloadVideo, mediaUrl, type Capabilities, type Job } from '../lib/api'
+import { formatBytes, formatClock } from '../lib/format'
+import { card, cardHeading, primaryButton, secondaryButton } from '../lib/ui'
+import { FieldError } from './FieldError'
+import { AlertCircleIcon, DownloadIcon, GhostMark, Spinner, WifiOffIcon } from './icons'
 
 interface Props {
+  ref?: Ref<HTMLElement>
   job: Job | null
   submitting: boolean
+  /** The file being uploaded, shown while submitting. */
+  uploadFile: File | null
   connectionLost: boolean
   caps: Capabilities | null
   providerName: string | null
@@ -21,10 +28,38 @@ const ERROR_TITLES: Record<string, string> = {
   content_blocked: 'Blocked by the content filter',
 }
 
-/** Right-hand column: placeholder, progress, the finished video, or an error. */
-export function JobStage({ job, submitting, connectionLost, caps, providerName, onReuseSeed }: Props) {
-  if (submitting) return <Box>Uploading…</Box>
-  if (!job) return <Box muted>The video will appear here.</Box>
+/** The Result card: placeholder, upload, progress, the finished video, or an error. */
+export function JobStage({ ref, ...props }: Props) {
+  return (
+    <section ref={ref} aria-live="polite" className={`${card} flex scroll-mt-4 flex-col gap-3 lg:gap-4`}>
+      <h2 className={cardHeading}>Result</h2>
+      <StageContent {...props} />
+    </section>
+  )
+}
+
+function StageContent({ job, submitting, uploadFile, connectionLost, caps, providerName, onReuseSeed }: Omit<Props, 'ref'>) {
+  if (submitting) {
+    return (
+      <CenteredBox>
+        <Spinner size={24} strokeWidth={2.5} className="text-ink" />
+        <p className="text-[15px] font-semibold">Uploading…</p>
+        {uploadFile && (
+          <p className="max-w-full truncate text-sm text-muted">
+            {uploadFile.name} · {formatBytes(uploadFile.size)}
+          </p>
+        )}
+      </CenteredBox>
+    )
+  }
+  if (!job) {
+    return (
+      <CenteredBox>
+        <GhostMark className="size-9 lg:size-12" />
+        <p className="text-[15px] text-muted lg:text-base">The video will appear here.</p>
+      </CenteredBox>
+    )
+  }
   if (job.status === 'done') {
     // Seeds and sound only apply to videos made by the provider that's active now.
     const sameProvider = job.provider === providerName
@@ -38,23 +73,54 @@ export function JobStage({ job, submitting, connectionLost, caps, providerName, 
       />
     )
   }
-  if (job.status === 'failed') return <Failed job={job} />
-  return <InProgress job={job} connectionLost={connectionLost} />
+  if (job.status === 'failed') {
+    return (
+      <>
+        <div
+          role="alert"
+          className="flex min-h-[183px] flex-col justify-center gap-2 rounded-box border border-danger-line bg-danger-bg p-[18px] lg:aspect-video lg:px-16 lg:py-12"
+        >
+          <AlertCircleIcon size={24} className="text-danger" />
+          <p className="text-[17px] font-semibold text-danger-ink">{ERROR_TITLES[job.error_code ?? ''] ?? 'Generation failed'}</p>
+          {job.error_message && <p className="text-sm leading-[1.45] text-danger-ink">{job.error_message}</p>}
+        </div>
+        <SourceRow job={job} />
+      </>
+    )
+  }
+  return (
+    <>
+      <InProgress job={job} />
+      {connectionLost && (
+        <p role="status" className="flex items-center gap-2 rounded-field bg-warn-bg px-3 py-2.5 text-sm text-warn-ink">
+          <WifiOffIcon size={18} className="shrink-0" />
+          Lost connection to the server, retrying…
+        </p>
+      )}
+      <SourceRow job={job} />
+    </>
+  )
 }
 
-function Box({ children, muted }: { children: ReactNode; muted?: boolean }) {
+function CenteredBox({ children }: { children: ReactNode }) {
   return (
-    <div
-      className={`flex aspect-video flex-col items-center justify-center gap-1 rounded-md border border-zinc-300 bg-zinc-50 px-6 text-center text-sm ${
-        muted ? 'text-zinc-500' : ''
-      }`}
-    >
+    <div className="flex aspect-video flex-col items-center justify-center gap-2.5 rounded-box bg-paper px-6 text-center lg:gap-3">
       {children}
     </div>
   )
 }
 
-function InProgress({ job, connectionLost }: { job: Job; connectionLost: boolean }) {
+/** Thumbnail of the source photo and the prompt, under progress and failure boxes. */
+function SourceRow({ job }: { job: Job }) {
+  return (
+    <div className="flex items-center gap-3">
+      <img src={mediaUrl(job.image_url)} alt="" className="size-12 shrink-0 rounded-lg bg-sunken object-cover" />
+      <p className="line-clamp-2 text-sm text-muted lg:line-clamp-none">{job.prompt}</p>
+    </div>
+  )
+}
+
+function InProgress({ job }: { job: Job }) {
   const [now, setNow] = useState(() => Date.now())
   useEffect(() => {
     const id = setInterval(() => setNow(Date.now()), 1000)
@@ -62,31 +128,43 @@ function InProgress({ job, connectionLost }: { job: Job; connectionLost: boolean
   }, [])
 
   const elapsed = Math.max(0, Math.floor((now - new Date(job.created_at).getTime()) / 1000))
-  const clock = `${Math.floor(elapsed / 60)}:${String(elapsed % 60).padStart(2, '0')}`
-  const showProgress = job.status === 'running' && job.progress !== null
+  const queued = job.status === 'queued'
+  const progress = queued ? 0 : job.progress
+  const indeterminate = progress === null
 
   return (
-    <Box>
-      <p>
-        {job.status === 'queued' ? 'Waiting in queue' : 'Generating'}
-        {showProgress && ` · ${job.progress}%`} · <span className="tabular-nums">{clock}</span>
-      </p>
-      {showProgress && (
-        <div className="mt-1 h-1 w-48 overflow-hidden rounded bg-zinc-200">
-          <div className="h-full bg-zinc-900 transition-[width]" style={{ width: `${job.progress}%` }} />
-        </div>
+    <div className="flex min-h-[183px] flex-col justify-center gap-3 rounded-box bg-paper p-[18px] lg:aspect-video lg:gap-[18px] lg:px-16 lg:py-12">
+      <div className="flex items-center justify-between gap-3">
+        <span className="inline-flex items-center gap-2 text-[15px] font-semibold lg:text-[17px]">
+          <span aria-hidden="true" className={`size-2 rounded-full lg:size-[9px] ${queued ? 'bg-faint' : 'bg-accent'}`} />
+          {queued ? 'Waiting in queue' : 'Generating'}
+        </span>
+        <span className="text-[15px] font-semibold tabular-nums lg:text-[17px]">{formatClock(elapsed)}</span>
+      </div>
+      {!indeterminate && (
+        <span
+          className={`text-[44px] leading-none font-extrabold tracking-[-0.035em] tabular-nums lg:text-[80px] lg:tracking-[-0.04em] ${
+            queued ? 'text-[#B5AFA5]' : 'text-ink'
+          }`}
+        >
+          {progress}%
+        </span>
       )}
-      <p className="text-zinc-500">{WAIT_HINTS[job.provider] ?? 'This can take a few minutes.'}</p>
-      {connectionLost && <p className="text-amber-700">Lost connection to the server, retrying…</p>}
-    </Box>
-  )
-}
-
-function Failed({ job }: { job: Job }) {
-  return (
-    <div role="alert" className="flex aspect-video flex-col justify-center gap-1 rounded-md border border-red-300 bg-red-50 px-6 text-sm">
-      <p className="font-medium text-red-800">{ERROR_TITLES[job.error_code ?? ''] ?? 'Generation failed'}</p>
-      <p className="text-red-700">{job.error_message}</p>
+      <div
+        role="progressbar"
+        aria-label="Progress"
+        aria-valuemin={0}
+        aria-valuemax={100}
+        aria-valuenow={indeterminate ? undefined : progress}
+        className="h-1.5 overflow-hidden rounded-full bg-line lg:h-2"
+      >
+        {indeterminate ? (
+          <div className="h-full w-[30%] rounded-full bg-accent motion-safe:animate-indeterminate" />
+        ) : (
+          <div className="h-full rounded-full bg-accent transition-[width] duration-500" style={{ width: `${progress}%` }} />
+        )}
+      </div>
+      <p className="text-sm text-muted lg:text-[15px]">{WAIT_HINTS[job.provider] ?? 'This can take a few minutes.'}</p>
     </div>
   )
 }
@@ -113,37 +191,55 @@ function Result({
     job.seed !== null ? `seed ${job.seed}` : null,
   ].filter(Boolean)
 
+  const showReuseSeed = canReuseSeed && job.seed !== null
+
   return (
-    <div>
-      <video
-        key={job.id}
-        src={mediaUrl(job.video_url!)}
-        poster={mediaUrl(job.image_url)}
-        controls
-        autoPlay
-        loop
-        // Browsers only autoplay muted video; videos with sound start paused if autoplay is blocked.
-        muted={!hasAudio}
-        playsInline
-        className="aspect-video w-full rounded-md bg-black"
-      />
-      <p className="mt-3 text-sm">{job.prompt}</p>
-      <p className="mt-1 text-sm text-zinc-500">{details.join(' · ')}</p>
-      <div className="mt-3 flex items-center gap-4 text-sm">
-        <button
-          type="button"
-          onClick={() => downloadVideo(job).catch((e: Error) => setDownloadError(e.message))}
-          className="rounded-md bg-zinc-900 px-3 py-1.5 text-white hover:bg-zinc-700"
-        >
-          Download MP4
-        </button>
-        {canReuseSeed && job.seed !== null && (
-          <button type="button" onClick={() => onReuseSeed(job.seed!)} className="underline">
-            Reuse seed
-          </button>
-        )}
-        {downloadError && <span className="text-red-700">{downloadError}</span>}
+    <>
+      <div className="flex justify-center overflow-hidden rounded-box bg-black">
+        <video
+          key={job.id}
+          src={mediaUrl(job.video_url!)}
+          poster={mediaUrl(job.image_url)}
+          controls
+          autoPlay
+          loop
+          // Browsers only autoplay muted video; videos with sound start paused if autoplay is blocked.
+          muted={!hasAudio}
+          playsInline
+          // The clip's own aspect ratio, so portrait videos fill a phone screen.
+          className="block max-h-[70svh] w-auto max-w-full object-contain"
+        />
       </div>
-    </div>
+      <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between lg:gap-6">
+        <div className="flex min-w-0 flex-col gap-1">
+          <p className="text-base leading-[1.45]">{job.prompt}</p>
+          <p className="text-sm text-muted tabular-nums">{details.join(' · ')}</p>
+        </div>
+        <div className={`grid shrink-0 gap-2 ${showReuseSeed ? 'grid-cols-2' : 'grid-cols-1'} lg:flex`}>
+          {showReuseSeed && (
+            <button
+              type="button"
+              onClick={() => onReuseSeed(job.seed!)}
+              className={`${secondaryButton} order-2 h-12 rounded-box px-2 text-[15px] whitespace-nowrap lg:order-1 lg:h-11 lg:px-[18px]`}
+            >
+              Reuse seed
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() =>
+              downloadVideo(job)
+                .then(() => setDownloadError(null))
+                .catch((e: Error) => setDownloadError(e.message))
+            }
+            className={`${primaryButton} order-1 h-12 px-2 text-[15px] whitespace-nowrap lg:order-2 lg:h-11 lg:px-[18px]`}
+          >
+            <DownloadIcon size={18} />
+            Download MP4
+          </button>
+        </div>
+      </div>
+      {downloadError && <FieldError>{downloadError}</FieldError>}
+    </>
   )
 }

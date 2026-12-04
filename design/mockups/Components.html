@@ -1,0 +1,233 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Components and variants</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;500;600;800&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:#1A1916}a:hover{color:#67635C}
+input::placeholder{color:#8A857C}
+@keyframes zv-spin{to{transform:rotate(360deg)}}
+.zv-spin{animation:zv-spin .9s linear infinite}
+.zv-range{-webkit-appearance:none;appearance:none;width:100%;height:24px;margin:0;background:transparent}
+.zv-range::-webkit-slider-runnable-track{height:4px;border-radius:2px;background:linear-gradient(to right,#1A1916 var(--fill),#E6E3DD var(--fill))}
+.zv-range::-webkit-slider-thumb{-webkit-appearance:none;width:22px;height:22px;margin-top:-9px;border-radius:50%;background:#FFFFFF;border:2px solid #1A1916;box-sizing:border-box}
+.zv-range::-moz-range-track{height:4px;border-radius:2px;background:#E6E3DD}
+.zv-range::-moz-range-progress{height:4px;border-radius:2px;background:#1A1916}
+.zv-range::-moz-range-thumb{width:22px;height:22px;border-radius:50%;background:#FFFFFF;border:2px solid #1A1916;box-sizing:border-box}
+</style>
+</helmet>
+<div style="width: 1440px; height: 1900px; box-sizing: border-box; padding: 56px; background: #FFFFFF; color: #1A1916; font-family: Archivo, 'Helvetica Neue', Arial, sans-serif; display: flex; flex-direction: column; gap: 40px">
+
+  <header style="display: flex; flex-direction: column; gap: 6px">
+    <h1 style="margin: 0; font-size: 32px; font-weight: 800; letter-spacing: -0.03em">Components &amp; variants</h1>
+    <p style="margin: 0; font-size: 15px; color: #67635C">Pieces that change with the provider or with state. Exact values are in design/DESIGN.md.</p>
+  </header>
+
+  <section style="display: flex; flex-direction: column; gap: 14px">
+    <h2 style="margin: 0; font-size: 13px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: #67635C">Header status</h2>
+    <div style="display: flex; flex-wrap: wrap; gap: 12px">
+      <span style="display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 12px; border-radius: 999px; background: #F6F4F0; font-size: 14px; font-weight: 500"><span style="width: 7px; height: 7px; border-radius: 50%; background: #1F8A4C"></span>Grok Imagine (xAI)</span>
+      <span style="display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 12px; border-radius: 999px; background: #F6F4F0; font-size: 14px; font-weight: 500"><span style="width: 7px; height: 7px; border-radius: 50%; background: #1F8A4C"></span>Wan 2.2 on Hugging Face</span>
+      <span style="display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 12px; border-radius: 999px; background: #F6F4F0; font-size: 14px; font-weight: 500"><span style="width: 7px; height: 7px; border-radius: 50%; background: #1F8A4C"></span>Mock provider (sample video)</span>
+      <span style="display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 12px; border-radius: 999px; background: #F6F4F0; color: #67635C; font-size: 14px; font-weight: 500"><span style="width: 7px; height: 7px; border-radius: 50%; background: #B5AFA5"></span>Connecting…</span>
+      <span style="display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 12px; border-radius: 999px; background: #FCEFED; color: #8C1D13; font-size: 14px; font-weight: 600"><span style="width: 7px; height: 7px; border-radius: 50%; background: #B42318"></span>API offline</span>
+    </div>
+  </section>
+
+  <section style="display: flex; flex-direction: column; gap: 14px">
+    <h2 style="margin: 0; font-size: 13px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: #67635C">Buttons</h2>
+    <div style="display: flex; flex-wrap: wrap; gap: 16px; align-items: center">
+      <button type="button" style="height: 48px; padding: 0 28px; border: 0; border-radius: 12px; background: #1A1916; color: #FFFFFF; font-family: inherit; font-size: 16px; font-weight: 600">Generate</button>
+      <button type="button" style="height: 48px; padding: 0 28px; border: 0; border-radius: 12px; background: #33312C; color: #FFFFFF; font-family: inherit; font-size: 16px; font-weight: 600">Hover</button>
+      <button type="button" disabled style="height: 48px; padding: 0 28px; border: 0; border-radius: 12px; background: #E6E3DD; color: #8A857C; font-family: inherit; font-size: 16px; font-weight: 600">Generate</button>
+      <button type="button" disabled style="height: 48px; padding: 0 24px; border: 0; border-radius: 12px; background: #33312C; color: #FFFFFF; font-family: inherit; font-size: 16px; font-weight: 600; display: inline-flex; align-items: center; gap: 10px"><svg class="zv-spin" width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="none" stroke="#FFFFFF" stroke-opacity="0.3" stroke-width="3"></circle><path d="M21 12a9 9 0 0 0-9-9" fill="none" stroke="#FFFFFF" stroke-width="3" stroke-linecap="round"></path></svg>Generating…</button>
+      <button type="button" style="height: 44px; padding: 0 18px; border: 0; border-radius: 12px; background: #1A1916; color: #FFFFFF; font-family: inherit; font-size: 15px; font-weight: 600; display: inline-flex; align-items: center; gap: 8px"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v12M7 11l5 5 5-5M5 20h14"></path></svg>Download MP4</button>
+      <button type="button" style="height: 40px; padding: 0 14px; border: 1px solid #CFCAC1; border-radius: 10px; background: #FFFFFF; font-family: inherit; font-size: 14px; font-weight: 600; color: #1A1916">Change</button>
+      <button type="button" style="height: 36px; padding: 0 12px; border: 1px solid #CFCAC1; border-radius: 10px; background: #FFFFFF; font-family: inherit; font-size: 14px; font-weight: 600; color: #1A1916; display: inline-flex; align-items: center; gap: 6px"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7"></path></svg>Refresh</button>
+      <button type="button" style="height: 36px; padding: 0 14px; border: 1px solid #E3A69D; border-radius: 10px; background: #FFFFFF; font-family: inherit; font-size: 14px; font-weight: 600; color: #8C1D13">Try again</button>
+      <button type="button" style="height: 40px; padding: 0 14px; border: 1px solid #1A1916; border-radius: 10px; background: #FFFFFF; font-family: inherit; font-size: 14px; font-weight: 600; color: #1A1916; outline: 3px solid #E6E3DD">Focus ring</button>
+    </div>
+  </section>
+
+  <section style="display: flex; flex-direction: column; gap: 14px">
+    <h2 style="margin: 0; font-size: 13px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: #67635C">Settings, by provider (open)</h2>
+    <div style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 32px; align-items: start">
+
+      <div style="display: flex; flex-direction: column; gap: 8px">
+        <span style="font-size: 14px; font-weight: 600">Grok Imagine (xAI)</span>
+        <div style="border: 1px solid #E6E3DD; border-radius: 12px">
+          <div style="height: 48px; box-sizing: border-box; padding: 0 14px; display: flex; align-items: center; justify-content: space-between">
+            <span style="display: flex; align-items: baseline; gap: 8px"><span style="font-size: 15px; font-weight: 600">Settings</span><span style="font-size: 14px; color: #67635C">6 s · Best · 1080p</span></span>
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#67635C" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 15l6-6 6 6"></path></svg>
+          </div>
+          <div style="border-top: 1px solid #E6E3DD; padding: 16px 14px; display: flex; flex-direction: column; gap: 20px">
+            <fieldset style="margin: 0; padding: 0; border: 0">
+              <legend style="padding: 0; margin-bottom: 8px; font-size: 14px; font-weight: 600">Quality</legend>
+              <div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px">
+                <label style="box-sizing: border-box; min-height: 64px; padding: 12px; border: 1.5px solid #E6E3DD; border-radius: 10px; background: #FFFFFF; display: flex; gap: 10px; align-items: flex-start"><input type="radio" name="q1" style="margin: 2px 0 0; width: 18px; height: 18px; accent-color: #1A1916"><span style="display: flex; flex-direction: column; gap: 2px"><span style="font-size: 15px; font-weight: 600">Draft</span><span style="font-size: 13px; color: #67635C">720p · $0.02/s</span></span></label>
+                <label style="box-sizing: border-box; min-height: 64px; padding: 12px; border: 1.5px solid #1A1916; border-radius: 10px; background: #FBFAF8; display: flex; gap: 10px; align-items: flex-start"><input type="radio" name="q1" checked style="margin: 2px 0 0; width: 18px; height: 18px; accent-color: #1A1916"><span style="display: flex; flex-direction: column; gap: 2px"><span style="font-size: 15px; font-weight: 600">Best</span><span style="font-size: 13px; color: #67635C">1080p · $0.08/s</span></span></label>
+              </div>
+            </fieldset>
+            <div style="display: flex; flex-direction: column; gap: 8px">
+              <div style="display: flex; justify-content: space-between; align-items: baseline"><label for="d1" style="font-size: 14px; font-weight: 600">Length</label><span style="font-size: 15px; font-weight: 600; font-variant-numeric: tabular-nums">6 s</span></div>
+              <input id="d1" class="zv-range" type="range" min="1" max="15" value="6" style="--fill: 35.7%">
+              <div style="display: flex; justify-content: space-between; font-size: 12px; color: #67635C"><span>1 s</span><span>15 s</span></div>
+              <p style="margin: 0; font-size: 14px; color: #67635C">Costs about <strong style="color: #1A1916; font-weight: 600">$0.48</strong> · includes sound</p>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div style="display: flex; flex-direction: column; gap: 8px">
+        <span style="font-size: 14px; font-weight: 600">Wan 2.2 on Hugging Face</span>
+        <div style="border: 1px solid #E6E3DD; border-radius: 12px">
+          <div style="height: 48px; box-sizing: border-box; padding: 0 14px; display: flex; align-items: center; justify-content: space-between">
+            <span style="display: flex; align-items: baseline; gap: 8px"><span style="font-size: 15px; font-weight: 600">Settings</span><span style="font-size: 14px; color: #67635C">3 s · seed 48213</span></span>
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#67635C" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 15l6-6 6 6"></path></svg>
+          </div>
+          <div style="border-top: 1px solid #E6E3DD; padding: 16px 14px; display: flex; flex-direction: column; gap: 20px">
+            <div style="display: flex; flex-direction: column; gap: 8px">
+              <div style="display: flex; justify-content: space-between; align-items: baseline"><label for="d2" style="font-size: 14px; font-weight: 600">Length</label><span style="font-size: 15px; font-weight: 600; font-variant-numeric: tabular-nums">3 s</span></div>
+              <input id="d2" class="zv-range" type="range" min="1" max="5" value="3" style="--fill: 50%">
+              <div style="display: flex; justify-content: space-between; font-size: 12px; color: #67635C"><span>1 s</span><span>5 s</span></div>
+              <p style="margin: 0; font-size: 14px; color: #67635C">Reserves about <strong style="color: #1A1916; font-weight: 600">38 s</strong> of free GPU quota · output 832×480</p>
+            </div>
+            <div style="display: flex; flex-direction: column; gap: 8px">
+              <label for="seed" style="font-size: 14px; font-weight: 600">Seed <span style="font-weight: 400; color: #67635C">(optional)</span></label>
+              <input id="seed" type="number" inputmode="numeric" min="0" max="2147483647" value="48213" style="height: 44px; box-sizing: border-box; padding: 0 14px; border: 1px solid #CFCAC1; border-radius: 10px; font-family: inherit; font-size: 16px; color: #1A1916; font-variant-numeric: tabular-nums">
+              <p style="margin: 0; font-size: 13px; color: #67635C">Same photo, prompt and seed give the same video. Leave empty for random.</p>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div style="display: flex; flex-direction: column; gap: 8px">
+        <span style="font-size: 14px; font-weight: 600">Mock provider</span>
+        <div style="border: 1px solid #E6E3DD; border-radius: 12px">
+          <div style="height: 48px; box-sizing: border-box; padding: 0 14px; display: flex; align-items: center; justify-content: space-between">
+            <span style="display: flex; align-items: baseline; gap: 8px"><span style="font-size: 15px; font-weight: 600">Settings</span><span style="font-size: 14px; color: #67635C">2 s</span></span>
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#67635C" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 15l6-6 6 6"></path></svg>
+          </div>
+          <div style="border-top: 1px solid #E6E3DD; padding: 16px 14px; display: flex; flex-direction: column; gap: 20px">
+            <div style="display: flex; flex-direction: column; gap: 8px">
+              <div style="display: flex; justify-content: space-between; align-items: baseline"><label for="d3" style="font-size: 14px; font-weight: 600">Length</label><span style="font-size: 15px; font-weight: 600; font-variant-numeric: tabular-nums">2 s</span></div>
+              <input id="d3" class="zv-range" type="range" min="1" max="5" value="2" style="--fill: 25%">
+              <div style="display: flex; justify-content: space-between; font-size: 12px; color: #67635C"><span>1 s</span><span>5 s</span></div>
+              <p style="margin: 0; font-size: 14px; color: #67635C">Free (mock provider returns a sample clip).</p>
+            </div>
+          </div>
+        </div>
+      </div>
+
+    </div>
+  </section>
+
+  <section style="display: grid; grid-template-columns: 358px 358px minmax(0, 1fr); gap: 32px; align-items: start">
+    <div style="display: flex; flex-direction: column; gap: 14px">
+      <h2 style="margin: 0; font-size: 13px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: #67635C">Photo · dragging over</h2>
+      <div style="height: 176px; box-sizing: border-box; border: 1.5px solid #1A1916; border-radius: 12px; background: #F6F4F0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px">
+        <span style="width: 44px; height: 44px; border-radius: 50%; background: #1A1916; display: flex; align-items: center; justify-content: center"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 16V4M7 9l5-5 5 5M5 15v3a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-3"></path></svg></span>
+        <span style="font-size: 16px; font-weight: 600">Drop to use this photo</span>
+      </div>
+    </div>
+    <div style="display: flex; flex-direction: column; gap: 14px">
+      <h2 style="margin: 0; font-size: 13px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: #67635C">Photo · rejected file</h2>
+      <div style="display: flex; flex-direction: column; gap: 8px">
+        <div style="height: 176px; box-sizing: border-box; border: 1.5px dashed #E3A69D; border-radius: 12px; background: #FBFAF8; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px">
+          <span style="width: 44px; height: 44px; border-radius: 50%; background: #FFFFFF; border: 1px solid #E6E3DD; display: flex; align-items: center; justify-content: center"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#1A1916" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 16V4M7 9l5-5 5 5M5 15v3a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-3"></path></svg></span>
+          <span style="font-size: 16px; font-weight: 600">Tap to choose a photo</span>
+          <span style="font-size: 14px; color: #67635C">JPEG, PNG or WebP · up to 10 MB</span>
+        </div>
+        <p role="alert" style="margin: 0; font-size: 14px; color: #B42318; display: flex; gap: 6px; align-items: center"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#B42318" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="M12 7.5v5.5M12 16.5v.01"></path></svg>Image must be under 10 MB.</p>
+      </div>
+    </div>
+    <div style="display: flex; flex-direction: column; gap: 14px">
+      <h2 style="margin: 0; font-size: 13px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: #67635C">Form messages (above Generate)</h2>
+      <div style="display: flex; flex-direction: column; gap: 12px">
+        <p role="alert" style="margin: 0; font-size: 14px; color: #B42318; display: flex; gap: 6px; align-items: center"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#B42318" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="M12 7.5v5.5M12 16.5v.01"></path></svg>Use a JPEG, PNG or WebP image.</p>
+        <p role="alert" style="margin: 0; font-size: 14px; color: #B42318; display: flex; gap: 6px; align-items: center"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#B42318" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="M12 7.5v5.5M12 16.5v.01"></path></svg>Seed must be a whole number between 0 and 2147483647.</p>
+        <p role="alert" style="margin: 0; font-size: 14px; color: #B42318; display: flex; gap: 6px; align-items: center"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#B42318" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="M12 7.5v5.5M12 16.5v.01"></path></svg>Can't reach the server. Is the backend running?</p>
+        <p style="margin: 0; font-size: 14px; color: #67635C">Prompt counter turns <span style="color: #8A4B00; font-weight: 600">amber at 450 / 500</span>; the field stops at 500.</p>
+      </div>
+    </div>
+  </section>
+
+  <section style="display: flex; flex-direction: column; gap: 14px">
+    <h2 style="margin: 0; font-size: 13px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: #67635C">History card</h2>
+    <ul style="list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 24px">
+      <li style="display: flex; flex-direction: column; gap: 10px"><span style="font-size: 13px; color: #67635C">Done</span><button type="button" style="width: 100%; padding: 0; border: 0; background: none; font-family: inherit; color: inherit; text-align: left; display: flex; flex-direction: column; gap: 10px">
+        <span style="position: relative; display: block; width: 100%; aspect-ratio: 16 / 9; border-radius: 10px; background: #8C7B6B"><span style="position: absolute; right: 8px; bottom: 8px; padding: 2px 6px; border-radius: 6px; background: #1A1916; color: #FFFFFF; font-size: 12px; font-weight: 600">10 s</span></span>
+        <span style="display: flex; flex-direction: column; gap: 2px; min-width: 0; width: 100%"><span style="font-size: 14px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">Steam rises from the coffee cup</span><span style="font-size: 13px; color: #67635C">2 hours ago</span></span>
+      </button></li>
+      <li style="display: flex; flex-direction: column; gap: 10px"><span style="font-size: 13px; color: #67635C">Queued</span><button type="button" style="width: 100%; padding: 0; border: 0; background: none; font-family: inherit; color: inherit; text-align: left; display: flex; flex-direction: column; gap: 10px">
+        <span style="position: relative; display: block; width: 100%; aspect-ratio: 16 / 9; border-radius: 10px; background: #9FB2B4"></span>
+        <span style="display: flex; flex-direction: column; gap: 2px; min-width: 0; width: 100%"><span style="font-size: 14px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">Waves roll in, camera pushes forward</span><span style="display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 500; color: #67635C"><span style="width: 7px; height: 7px; border-radius: 50%; background: #8A857C"></span>Queued</span></span>
+      </button></li>
+      <li style="display: flex; flex-direction: column; gap: 10px"><span style="font-size: 13px; color: #67635C">Running</span><button type="button" style="width: 100%; padding: 0; border: 0; background: none; font-family: inherit; color: inherit; text-align: left; display: flex; flex-direction: column; gap: 10px">
+        <span style="position: relative; display: block; width: 100%; aspect-ratio: 16 / 9; border-radius: 10px; background: #C9B39C"></span>
+        <span style="display: flex; flex-direction: column; gap: 2px; min-width: 0; width: 100%"><span style="font-size: 14px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">The person smiles and slowly turns their head</span><span style="display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 500"><span style="width: 7px; height: 7px; border-radius: 50%; background: #D9472B"></span>Running · 64%</span></span>
+      </button></li>
+      <li style="display: flex; flex-direction: column; gap: 10px"><span style="font-size: 13px; color: #67635C">Failed</span><button type="button" style="width: 100%; padding: 0; border: 0; background: none; font-family: inherit; color: inherit; text-align: left; display: flex; flex-direction: column; gap: 10px">
+        <span style="position: relative; display: block; width: 100%; aspect-ratio: 16 / 9; border-radius: 10px; background: #A9B59A; opacity: 0.45"></span>
+        <span style="display: flex; flex-direction: column; gap: 2px; min-width: 0; width: 100%"><span style="font-size: 14px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">Leaves sway in a light breeze</span><span style="font-size: 13px; color: #B42318; font-weight: 500">Failed</span></span>
+      </button></li>
+      <li style="display: flex; flex-direction: column; gap: 10px"><span style="font-size: 13px; color: #67635C">Selected (shown in result)</span><button type="button" aria-current="true" style="width: 100%; padding: 0; border: 0; background: none; font-family: inherit; color: inherit; text-align: left; display: flex; flex-direction: column; gap: 10px; outline: 2px solid #1A1916; outline-offset: 4px; border-radius: 10px">
+        <span style="position: relative; display: block; width: 100%; aspect-ratio: 16 / 9; border-radius: 10px; background: #5E6472"><span style="position: absolute; right: 8px; bottom: 8px; padding: 2px 6px; border-radius: 6px; background: #1A1916; color: #FFFFFF; font-size: 12px; font-weight: 600">15 s</span></span>
+        <span style="display: flex; flex-direction: column; gap: 2px; min-width: 0; width: 100%"><span style="font-size: 14px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">City lights flicker as clouds drift past</span><span style="font-size: 13px; color: #67635C">Yesterday</span></span>
+      </button></li>
+    </ul>
+  </section>
+
+  <section style="display: grid; grid-template-columns: 358px minmax(0, 1fr); gap: 32px; align-items: start">
+    <div style="display: flex; flex-direction: column; gap: 14px">
+      <h2 style="margin: 0; font-size: 13px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: #67635C">Done · provider with seed</h2>
+      <section style="background: #FFFFFF; border: 1px solid #E6E3DD; border-radius: 16px; padding: 16px; display: flex; flex-direction: column; gap: 14px">
+        <div style="position: relative; aspect-ratio: 16 / 9; border-radius: 12px; overflow: hidden; background: #8C7B6B">
+          <div style="position: absolute; left: 0; right: 0; bottom: 0; height: 40px; box-sizing: border-box; padding: 0 12px; background: rgba(0, 0, 0, 0.55); display: flex; align-items: center; gap: 10px; color: #FFFFFF">
+            <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z" fill="#FFFFFF"></path></svg>
+            <span style="font-size: 12px; font-variant-numeric: tabular-nums">0:01 / 0:03</span>
+            <span style="flex-grow: 1; height: 3px; border-radius: 2px; background: rgba(255, 255, 255, 0.35)"></span>
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"></path></svg>
+          </div>
+        </div>
+        <div style="display: flex; flex-direction: column; gap: 4px">
+          <p style="margin: 0; font-size: 16px; line-height: 1.45">Steam rises from the coffee cup</p>
+          <p style="margin: 0; font-size: 14px; color: #67635C">3 s · seed 48213</p>
+        </div>
+        <div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px">
+          <button type="button" style="height: 48px; border: 0; border-radius: 12px; background: #1A1916; color: #FFFFFF; font-family: inherit; font-size: 15px; font-weight: 600; display: flex; align-items: center; justify-content: center; gap: 8px"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v12M7 11l5 5 5-5M5 20h14"></path></svg>Download MP4</button>
+          <button type="button" style="height: 48px; border: 1px solid #CFCAC1; border-radius: 12px; background: #FFFFFF; color: #1A1916; font-family: inherit; font-size: 15px; font-weight: 600">Reuse seed</button>
+        </div>
+      </section>
+    </div>
+    <div style="display: flex; flex-direction: column; gap: 14px">
+      <h2 style="margin: 0; font-size: 13px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: #67635C">History · empty and loading</h2>
+      <div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px">
+        <div style="height: 140px; border-radius: 12px; background: #F6F4F0; display: flex; align-items: center; justify-content: center"><p style="margin: 0; font-size: 15px; color: #67635C">No videos yet. Your first one will show up here.</p></div>
+        <div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px">
+          <div style="display: flex; flex-direction: column; gap: 8px"><div style="aspect-ratio: 16 / 9; border-radius: 10px; background: #EFECE6"></div><div style="height: 12px; width: 80%; border-radius: 6px; background: #EFECE6"></div><div style="height: 10px; width: 40%; border-radius: 5px; background: #EFECE6"></div></div>
+          <div style="display: flex; flex-direction: column; gap: 8px"><div style="aspect-ratio: 16 / 9; border-radius: 10px; background: #EFECE6"></div><div style="height: 12px; width: 70%; border-radius: 6px; background: #EFECE6"></div><div style="height: 10px; width: 45%; border-radius: 5px; background: #EFECE6"></div></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1900}}'>
+class Component extends DCLogic {
+  renderVals() {
+    return {};
+  }
+}
+</script>
+</body>
+</html>

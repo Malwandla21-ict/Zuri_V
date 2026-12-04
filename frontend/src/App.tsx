@@ -1,13 +1,17 @@
-import { useCallback, useEffect, useState, type FormEvent } from 'react'
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
+import { FieldError } from './components/FieldError'
 import { Header } from './components/Header'
 import { HistoryGrid } from './components/HistoryGrid'
+import { Spinner, WifiOffIcon } from './components/icons'
 import { ImageDropzone } from './components/ImageDropzone'
 import { JobStage } from './components/JobStage'
 import { SettingsPanel } from './components/SettingsPanel'
 import { useJobPolling } from './hooks/useJobPolling'
 import { ApiError, createJob, getHealth, listJobs, type Health, type Job } from './lib/api'
+import { card, cardHeading, dangerSecondaryButton } from './lib/ui'
 
 const MAX_PROMPT_LENGTH = 500
+const PROMPT_WARN_LENGTH = 450
 
 interface SelectedImage {
   file: File
@@ -15,6 +19,10 @@ interface SelectedImage {
   width?: number
   height?: number
 }
+
+const isDesktop = () => window.matchMedia('(min-width: 1024px)').matches
+const scrollBehavior = (): ScrollBehavior =>
+  window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth'
 
 export default function App() {
   // Form
@@ -33,42 +41,67 @@ export default function App() {
   const [history, setHistory] = useState<Job[]>([])
   const [historyLoading, setHistoryLoading] = useState(true)
 
-  // The job on the right: the one we're polling, or one clicked in history.
+  // The job in the result card: the one we're polling, or one picked from history.
   const [activeJobId, setActiveJobId] = useState<string | null>(null)
   const [pickedJob, setPickedJob] = useState<Job | null>(null)
 
-  const loadHistory = useCallback(async () => {
-    try {
-      setHistory(await listJobs())
-      setOffline(false)
-    } catch {
-      setOffline(true)
-    } finally {
-      setHistoryLoading(false)
-    }
-  }, [])
+  const resultRef = useRef<HTMLElement>(null)
+  const defaultsApplied = useRef(false)
+
+  const loadHistory = useCallback(
+    () =>
+      listJobs()
+        .then((jobs) => {
+          setHistory(jobs)
+          setOffline(false)
+        })
+        .catch(() => setOffline(true))
+        .finally(() => setHistoryLoading(false)),
+    [],
+  )
+
+  const loadHealth = useCallback(
+    () =>
+      getHealth()
+        .then((h) => {
+          setHealth(h)
+          setOffline(false)
+          // Start from the provider's own defaults (once, so a retry keeps the user's choices).
+          if (!defaultsApplied.current) {
+            defaultsApplied.current = true
+            setDuration(h.capabilities.default_duration)
+            setQuality(h.capabilities.qualities[0]?.id ?? null)
+          }
+        })
+        .catch(() => setOffline(true)),
+    [],
+  )
 
   useEffect(() => {
-    getHealth()
-      .then((h) => {
-        setHealth(h)
-        setOffline(false)
-        // Start from the provider's own defaults.
-        setDuration(h.capabilities.default_duration)
-        setQuality(h.capabilities.qualities[0]?.id ?? null)
-      })
-      .catch(() => setOffline(true))
-    listJobs()
-      .then(setHistory)
-      .catch(() => setOffline(true))
-      .finally(() => setHistoryLoading(false))
-  }, [])
+    loadHealth()
+    loadHistory()
+  }, [loadHealth, loadHistory])
+
+  function retryConnection() {
+    setHistoryLoading(true)
+    loadHealth()
+    loadHistory()
+  }
 
   const { job: polledJob, connectionLost } = useJobPolling(activeJobId, loadHistory)
   const stageJob = pickedJob ?? polledJob
   const jobInFlight =
     activeJobId !== null && (polledJob === null || polledJob.status === 'queued' || polledJob.status === 'running')
   const generating = submitting || jobInFlight
+
+  // Show live progress for the active job in history too.
+  const historyView = polledJob ? history.map((job) => (job.id === polledJob.id ? polledJob : job)) : history
+
+  /** Bring the result into view: on phones it sits below the form. */
+  function revealResult() {
+    if (isDesktop()) return
+    resultRef.current?.scrollIntoView({ behavior: scrollBehavior(), block: 'start' })
+  }
 
   function setImage(file: File | null) {
     // Object URLs keep the file in memory until revoked.
@@ -78,7 +111,7 @@ export default function App() {
     const previewUrl = URL.createObjectURL(file)
     setImageState({ file, previewUrl })
 
-    // Read the pixel size for the output-size and quota estimate.
+    // Read the pixel size for the preview footer and the output-size and quota estimate.
     const probe = new Image()
     probe.onload = () =>
       setImageState((current) =>
@@ -103,6 +136,7 @@ export default function App() {
     setFormError(null)
     setSubmitting(true)
     setPickedJob(null)
+    revealResult()
     try {
       const { job_id } = await createJob(image.file, prompt.trim(), {
         durationSeconds: duration,
@@ -120,7 +154,8 @@ export default function App() {
 
   function handlePick(job: Job) {
     setPickedJob(job.id === activeJobId ? null : job)
-    window.scrollTo({ top: 0, behavior: 'smooth' })
+    if (isDesktop()) window.scrollTo({ top: 0, behavior: scrollBehavior() })
+    else revealResult()
   }
 
   function handleReuseSeed(value: number) {
@@ -129,101 +164,133 @@ export default function App() {
   }
 
   const imageSize = image?.width && image.height ? { width: image.width, height: image.height } : null
+  const waitingForApi = offline && !health
+  const canGenerate = !generating && !!image && !!prompt.trim() && !waitingForApi
+
+  let generateHint: string | null = null
+  if (!generating) {
+    if (waitingForApi) generateHint = 'Settings appear once the API is back.'
+    else if (!image || !prompt.trim()) generateHint = 'Add a photo and a prompt to generate.'
+  }
+
+  let generateClass = 'bg-line text-faint cursor-not-allowed'
+  if (generating) generateClass = 'bg-ink-hover text-white cursor-progress'
+  else if (canGenerate) generateClass = 'bg-ink text-white hover:bg-ink-hover cursor-pointer'
 
   return (
     <>
       <Header health={health} offline={offline} />
 
-      <main className="mx-auto max-w-5xl px-5 py-8">
-        {offline && (
-          <p role="alert" className="mb-6 rounded-md border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-800">
-            Can't reach the API. Locally, start the backend on port 7860. A sleeping free server can take a minute to
-            wake up.
-          </p>
-        )}
+      <main className="mx-auto w-full max-w-6xl px-4 pt-4 pb-8 md:px-6 lg:pt-8 lg:pb-16">
+        <div className="mx-auto flex w-full max-w-2xl flex-col gap-4 lg:max-w-none lg:gap-6">
+          {offline && <OfflineBanner onRetry={retryConnection} />}
 
-        <div className="grid gap-8 md:grid-cols-2">
-          <form onSubmit={handleSubmit} className="space-y-4">
-            <ImageDropzone
-              previewUrl={image?.previewUrl ?? null}
-              fileName={image?.file.name ?? null}
-              disabled={generating}
-              onSelect={(file) => {
-                setImage(file)
-                setFormError(null)
-              }}
-              onClear={() => setImage(null)}
-              onError={setFormError}
-            />
+          <div className="flex flex-col gap-4 lg:grid lg:grid-cols-[minmax(0,380px)_minmax(0,1fr)] lg:items-start lg:gap-6 xl:grid-cols-[420px_minmax(0,1fr)]">
+            <form onSubmit={handleSubmit} aria-busy={generating} className={`${card} flex flex-col gap-5 lg:sticky lg:top-6`}>
+              <h2 className={cardHeading}>New video</h2>
 
-            <div>
-              <label htmlFor="prompt" className="flex justify-between text-sm">
-                <span>Motion prompt</span>
-                <span className="text-zinc-500 tabular-nums">
-                  {prompt.length}/{MAX_PROMPT_LENGTH}
-                </span>
-              </label>
-              <textarea
-                id="prompt"
-                rows={3}
-                maxLength={MAX_PROMPT_LENGTH}
-                value={prompt}
+              <ImageDropzone
+                file={image?.file ?? null}
+                previewUrl={image?.previewUrl ?? null}
+                dimensions={imageSize}
                 disabled={generating}
-                onChange={(e) => setPrompt(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) handleSubmit()
+                onSelect={(file) => {
+                  setImage(file)
+                  setFormError(null)
                 }}
-                placeholder="The person smiles and slowly turns their head"
-                className="mt-1 block w-full resize-y rounded-md border border-zinc-300 px-3 py-2 placeholder:text-zinc-400 disabled:bg-zinc-50"
+                onClear={() => setImage(null)}
               />
-            </div>
 
-            {health && (
-              <SettingsPanel
-                caps={health.capabilities}
-                open={settingsOpen}
-                onToggle={setSettingsOpen}
-                duration={duration}
-                onDurationChange={setDuration}
-                quality={quality}
-                onQualityChange={setQuality}
-                seed={seed}
-                onSeedChange={setSeed}
-                imageSize={imageSize}
-                disabled={generating}
-              />
-            )}
+              <div className="flex flex-col gap-2">
+                <div className="flex items-baseline justify-between">
+                  <label htmlFor="prompt" className="text-sm font-semibold">
+                    Motion prompt
+                  </label>
+                  <span
+                    className={`text-[13px] tabular-nums ${
+                      prompt.length >= PROMPT_WARN_LENGTH ? 'font-semibold text-[#8A4B00]' : 'text-muted'
+                    }`}
+                  >
+                    {prompt.length} / {MAX_PROMPT_LENGTH}
+                  </span>
+                </div>
+                <textarea
+                  id="prompt"
+                  rows={4}
+                  maxLength={MAX_PROMPT_LENGTH}
+                  value={prompt}
+                  disabled={generating}
+                  onChange={(e) => setPrompt(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) handleSubmit()
+                  }}
+                  placeholder="The person smiles and slowly turns their head"
+                  className="block min-h-28 w-full resize-y rounded-field border border-line-strong bg-surface px-3.5 py-3 text-base leading-[1.45] focus:border-ink focus:outline-3 focus:outline-offset-0 focus:outline-line disabled:resize-none disabled:border-line disabled:bg-paper-2 disabled:text-muted lg:text-[15px]"
+                />
+              </div>
 
-            {formError && (
-              <p role="alert" className="text-sm text-red-700">
-                {formError}
-              </p>
-            )}
+              {health && (
+                <SettingsPanel
+                  caps={health.capabilities}
+                  open={settingsOpen}
+                  onToggle={setSettingsOpen}
+                  duration={duration}
+                  onDurationChange={setDuration}
+                  quality={quality}
+                  onQualityChange={setQuality}
+                  seed={seed}
+                  onSeedChange={setSeed}
+                  imageSize={imageSize}
+                  disabled={generating}
+                />
+              )}
 
-            <button
-              type="submit"
-              disabled={generating || !image || !prompt.trim()}
-              className="w-full rounded-md bg-zinc-900 px-4 py-2.5 font-medium text-white hover:bg-zinc-700 disabled:cursor-not-allowed disabled:opacity-40"
-            >
-              {generating ? 'Generating…' : 'Generate'}
-            </button>
-          </form>
+              {formError && <FieldError>{formError}</FieldError>}
 
-          <JobStage
-            job={stageJob}
-            submitting={!pickedJob && (submitting || (activeJobId !== null && polledJob === null))}
-            connectionLost={!pickedJob && connectionLost}
-            caps={health?.capabilities ?? null}
-            providerName={health?.provider ?? null}
-            onReuseSeed={handleReuseSeed}
-          />
-        </div>
+              <div className="flex flex-col gap-2">
+                <button
+                  type="submit"
+                  disabled={!canGenerate}
+                  className={`inline-flex h-[52px] w-full items-center justify-center gap-2.5 rounded-box text-base font-semibold lg:h-12 ${generateClass}`}
+                >
+                  {generating ? (
+                    <>
+                      <Spinner size={18} />
+                      Generating…
+                    </>
+                  ) : (
+                    'Generate'
+                  )}
+                </button>
+                {generateHint ? (
+                  <p className="text-center text-[13px] text-muted">{generateHint}</p>
+                ) : (
+                  !generating && (
+                    <p className="hidden text-center text-[13px] text-muted pointer-fine:block">
+                      or press Ctrl + Enter in the prompt
+                    </p>
+                  )
+                )}
+              </div>
+            </form>
 
-        <div className="mt-12 border-t border-zinc-200 pt-8">
+            <JobStage
+              ref={resultRef}
+              job={stageJob}
+              submitting={!pickedJob && (submitting || (activeJobId !== null && polledJob === null))}
+              uploadFile={image?.file ?? null}
+              connectionLost={!pickedJob && connectionLost}
+              caps={health?.capabilities ?? null}
+              providerName={health?.provider ?? null}
+              onReuseSeed={handleReuseSeed}
+            />
+          </div>
+
           <HistoryGrid
-            jobs={history}
+            jobs={historyView}
             selectedId={stageJob?.id ?? null}
             loading={historyLoading}
+            offline={offline}
             onSelect={handlePick}
             onRefresh={() => {
               setHistoryLoading(true)
@@ -233,5 +300,27 @@ export default function App() {
         </div>
       </main>
     </>
+  )
+}
+
+function OfflineBanner({ onRetry }: { onRetry: () => void }) {
+  return (
+    <div
+      role="alert"
+      className="flex items-start gap-3 rounded-box border border-danger-line bg-danger-bg p-3.5 lg:items-center lg:gap-3.5 lg:px-5 lg:py-4"
+    >
+      <WifiOffIcon size={22} className="mt-px shrink-0 text-danger lg:mt-0" />
+      <div className="flex flex-1 flex-col items-start gap-2.5 lg:flex-row lg:items-center lg:gap-3.5">
+        <div className="flex flex-col gap-1.5 lg:flex-1 lg:gap-0.5">
+          <p className="text-[15px] font-semibold text-danger-ink">Can't reach the API</p>
+          <p className="text-sm leading-[1.45] text-danger-ink">
+            Locally, start the backend on port 7860. A sleeping free server can take a minute to wake up.
+          </p>
+        </div>
+        <button type="button" onClick={onRetry} className={`${dangerSecondaryButton} h-9 pointer-coarse:h-11`}>
+          Try again
+        </button>
+      </div>
+    </div>
   )
 }
