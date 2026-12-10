@@ -111,6 +111,7 @@ def health(request: Request) -> Health:
             cost_basis=upscaler.cost_basis,
             gpu_seconds=upscaler.gpu_seconds,
             max_video_seconds=round(upscaler.max_video_frames / 24, 1),
+            video_short_side=upscaler.video_short_side,
             image_size=upscaler.image_size,
             video_size=upscaler.video_size,
         )
@@ -319,6 +320,11 @@ def upscale_job(job_id: str, request: Request, background_tasks: BackgroundTasks
     parent = _finished_parent(job_id)
     if parent["kind"] == "video":
         info = _probe(parent)
+        if min(info.width, info.height) >= upscaler.video_short_side:
+            raise HTTPException(
+                status.HTTP_422_UNPROCESSABLE_CONTENT,
+                f"This video is already {min(info.width, info.height)}p, as big as the upscaler makes videos.",
+            )
         if info.frames > upscaler.max_video_frames + 1:
             longest = upscaler.max_video_frames / info.fps
             raise HTTPException(

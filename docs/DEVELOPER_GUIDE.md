@@ -187,5 +187,5 @@ second download and no temporary link that could expire first.
 
 ## 8. Tests in one line
 
-The 116 backend tests (`backend/tests/`) run the API on the mock and fake everything outside:
+The 117 backend tests (`backend/tests/`) run the API on the mock and fake everything outside:
 the xAI server, the Hugging Face Spaces and the usage checks. Nothing is spent; they take a second.

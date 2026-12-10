@@ -23,6 +23,8 @@ class Upscaler(ABC):
     cost_basis: Literal["free", "gpu_quota"]
     gpu_seconds: int | None = None  # GPU time the Space reserves per run; you need this much quota left
     max_video_frames: int  # longer videos are refused (the Space would cut them off)
+    # Videos whose short side is already this big are refused: the result wouldn't be any bigger.
+    video_short_side: int = 720
     image_size: str  # rough output size, for the UI
     video_size: str
 

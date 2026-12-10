@@ -191,6 +191,7 @@ class UpscalerOut(BaseModel):
     cost_basis: Literal["free", "gpu_quota"]
     gpu_seconds: int | None  # GPU quota a run needs (you must have this much left)
     max_video_seconds: float  # longer videos can't be upscaled
+    video_short_side: int  # videos already this big (e.g. 720 = 720p) can't be upscaled
     image_size: str
     video_size: str
 

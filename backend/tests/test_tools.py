@@ -54,6 +54,7 @@ def test_health_lists_the_tools(client):
     tools = client.get("/api/health").json()["tools"]
     assert tools["upscale"]["label"].startswith("Mock upscaler")
     assert tools["upscale"]["max_video_seconds"] == 5.0
+    assert tools["upscale"]["video_short_side"] == 720
     assert tools["smooth"] is True and tools["extend"] is True
     assert tools["max_extended_seconds"] == 60
 
@@ -86,6 +87,14 @@ def test_upscale_refuses_long_videos(client, png, monkeypatch):
     response = client.post(f"/api/jobs/{job['id']}/upscale")
     assert response.status_code == 422
     assert "up to 5 s" in response.json()["detail"]
+
+
+def test_upscale_refuses_videos_that_are_already_720p(client, png, monkeypatch):
+    job = make_video(client, png)
+    monkeypatch.setattr(main.media, "probe", lambda _p: media.VideoInfo(1920, 1080, 24, 3, True))
+    response = client.post(f"/api/jobs/{job['id']}/upscale")
+    assert response.status_code == 422
+    assert "already 1080p" in response.json()["detail"]
 
 
 def test_upscale_needs_an_upscaler(client, png):

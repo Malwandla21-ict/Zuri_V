@@ -1,5 +1,5 @@
-import { useState, type FormEvent, type ReactNode } from 'react'
-import { ApiError, extendJob, smoothJob, upscaleJob, type Job, type Provider, type Tools } from '../lib/api'
+import { useEffect, useState, type FormEvent, type ReactNode } from 'react'
+import { ApiError, extendJob, mediaUrl, smoothJob, upscaleJob, type Job, type Provider, type Tools } from '../lib/api'
 import { formatSeconds } from '../lib/format'
 import { lengthOptions } from '../lib/tools'
 import { secondaryButton } from '../lib/ui'
@@ -26,11 +26,18 @@ export function JobTools({ job, tools, provider, gpuLeft, onStarted }: Props) {
   const [open, setOpen] = useState<Tool | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const videoSize = useVideoSize(job.kind === 'video' ? job.video_url : null)
 
   if (!tools) return null
   const isVideo = job.kind === 'video'
+  // Videos that are already as big as the upscaler makes them (e.g. Grok's 720p and 1080p) get no Upscale.
+  const canUpscale =
+    tools.upscale !== null &&
+    (!isVideo ||
+      (videoSize !== 'loading' &&
+        (videoSize === null || Math.min(videoSize.width, videoSize.height) < tools.upscale.video_short_side)))
   const offered: Tool[] = [
-    ...(tools.upscale ? (['upscale'] as const) : []),
+    ...(canUpscale ? (['upscale'] as const) : []),
     ...(isVideo && tools.smooth ? (['smooth'] as const) : []),
     ...(isVideo && tools.extend && provider ? (['extend'] as const) : []),
   ]
@@ -115,6 +122,26 @@ export function JobTools({ job, tools, provider, gpuLeft, onStarted }: Props) {
       {error && <FieldError>{error}</FieldError>}
     </div>
   )
+}
+
+/** A video's size, read from its metadata only. 'loading' until known; null if it can't be read. */
+function useVideoSize(url: string | null): { width: number; height: number } | 'loading' | null {
+  const [size, setSize] = useState<{ url: string; value: { width: number; height: number } | null } | null>(null)
+  useEffect(() => {
+    if (!url) return
+    const video = document.createElement('video')
+    video.preload = 'metadata'
+    video.onloadedmetadata = () => setSize({ url, value: { width: video.videoWidth, height: video.videoHeight } })
+    video.onerror = () => setSize({ url, value: null })
+    video.src = mediaUrl(url)
+    return () => {
+      video.onloadedmetadata = null
+      video.onerror = null
+      video.removeAttribute('src')
+    }
+  }, [url])
+  if (!url) return null
+  return size?.url === url ? size.value : 'loading'
 }
 
 function UpscalePanel({

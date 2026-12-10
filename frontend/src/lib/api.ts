@@ -98,6 +98,8 @@ export interface Tools {
     /** Free GPU time one run needs: you must have this much left. */
     gpu_seconds: number | null
     max_video_seconds: number
+    /** Videos whose short side is already this big (720 = 720p) can't be made bigger. */
+    video_short_side: number
     image_size: string
     video_size: string
   } | null

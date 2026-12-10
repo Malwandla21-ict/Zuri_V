@@ -92,7 +92,8 @@ in `.env` picks the default. To offer only some, list them: `PROVIDERS=mock,xai`
 - **Tools** make a new job from a finished one (`action` = upscale/smooth/extend, `parent_id` =
   the original). Upscale uses SeedVR2 on Hugging Face (`HF_UPSCALE_SPACE_ID`, default
   `ByteDance-Seed/SeedVR2-3B`): it reserves 100 s of ZeroGPU per run, so a free account gets
-  2–3 a day, and the API says so up front when there isn't enough left. `UPSCALER=mock` (a
+  2–3 a day, and the API says so up front when there isn't enough left. Videos that are already
+  720p or bigger (Grok's videos, for example) aren't offered: SeedVR2 wouldn't make them any bigger. `UPSCALER=mock` (a
   plain 2× resize) is the default without an `HF_TOKEN`; `UPSCALER=none` hides it. Smooth and
   the joining in Extend use ffmpeg from the `imageio-ffmpeg` package: no install, no GPU.
   Extend uses the original's model again and costs what a new clip costs there.
