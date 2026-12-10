@@ -40,6 +40,8 @@ and the result is saved in `data/edits/`.
 | --- | --- |
 | `main.py` | All HTTP routes, input checks, CORS, serving media files |
 | `usage.py` | What's left: Hugging Face GPU quota, xAI spending (from the history) and credit |
+| `upscale.py` | Upscalers: SeedVR2 on Hugging Face, or a mock 2× resize |
+| `media.py` | ffmpeg helpers: read a video, last frame, smooth, join two clips, WebP to PNG |
 | `jobs.py` | Runs jobs in the background, one at a time; turns crashes into `failed` jobs |
 | `db.py` | The SQLite job table: create, update, read, plus small migrations |
 | `schemas.py` | The exact JSON shapes the API returns (also shown on `/docs`) |
@@ -62,6 +64,7 @@ and the result is saved in `data/edits/`.
 | `components/SettingsPanel.tsx` | Length, quality, seed and cost, built from the provider's capabilities |
 | `components/HistoryGrid.tsx` | The History card: filters, search, select and delete, load more |
 | `components/JobManage.tsx` | The Result card's tools: star, rename, use again, delete |
+| `components/JobTools.tsx` | The Result card's Improve row: upscale, smooth, extend |
 | `lib/estimate.ts` | How much free GPU time a Wan video or Qwen edit will use |
 | `index.css` | Design tokens (colours, radii, fonts) for Tailwind |
 
@@ -116,6 +119,13 @@ per edit than a free account gets.
 money already spent still counts in the spending totals; the photo and result files are gone.
 Jobs still running can't be deleted, because the runner would write their files afterwards.
 History loads 24 at a time; **Load more** asks for the jobs older than the last one shown.
+
+**Improving a result makes a new job.** Upscale, Smooth and Extend each create a new row with
+`action` and `parent_id`, and their own copy of the photo, so deleting one never breaks another.
+Smooth and the joining in Extend run ffmpeg on our own server (bundled by `imageio-ffmpeg`), so
+they're free. Upscale calls SeedVR2, which reserves 100 s of GPU per run: the API checks the
+quota first and says so rather than failing later. Extend starts the next clip on the last frame
+and drops that repeated frame when joining, so the cut doesn't stutter.
 
 **"What's left" comes from the source when it can.** The free GPU time is read live from your
 Hugging Face account (`get_zero_gpu_quota`). xAI spending is added up from the app's own job
@@ -177,5 +187,5 @@ second download and no temporary link that could expire first.
 
 ## 8. Tests in one line
 
-The 98 backend tests (`backend/tests/`) run the API on the mock and fake everything outside:
+The 116 backend tests (`backend/tests/`) run the API on the mock and fake everything outside:
 the xAI server, the Hugging Face Spaces and the usage checks. Nothing is spent; they take a second.

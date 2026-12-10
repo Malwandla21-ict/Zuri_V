@@ -71,6 +71,27 @@ export const ReuseIcon = (p: IconProps) => (
   </Icon>
 )
 
+/** Upscale: corners pulled outwards. */
+export const ExpandIcon = (p: IconProps) => (
+  <Icon {...p}>
+    <path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" />
+  </Icon>
+)
+
+/** Smooth: a gentle wave. */
+export const WaveIcon = (p: IconProps) => (
+  <Icon {...p}>
+    <path d="M3 12c2.5-5 5.5-5 8 0s5.5 5 8 0" />
+  </Icon>
+)
+
+/** Extend: a clip with another added after it. */
+export const ExtendIcon = (p: IconProps) => (
+  <Icon {...p}>
+    <path d="M3 6h9v12H3zM16 12h6M19 9v6" />
+  </Icon>
+)
+
 export const SearchIcon = (p: IconProps) => (
   <Icon {...p}>
     <path d="M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM20 20l-4-4" />

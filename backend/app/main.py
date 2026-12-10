@@ -7,6 +7,7 @@ Then open http://localhost:7860/docs
 """
 
 import logging
+import shutil
 import uuid
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -15,13 +16,14 @@ from fastapi import BackgroundTasks, FastAPI, File, Form, HTTPException, Query, 
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 
-from . import db, usage
+from . import db, media, usage
 from .config import settings
-from .jobs import run_edit_job, run_job
-from .providers import MAX_SEED, Capabilities, ImageEditCapabilities, ProviderEntry, load_providers
+from .jobs import run_edit_job, run_extend_job, run_job, run_smooth_job, run_upscale_job
+from .providers import MAX_SEED, Capabilities, ImageEditCapabilities, ProviderEntry, ProviderError, load_providers
 from .schemas import (
     DeletedJobs,
     DeleteJobs,
+    ExtendRequest,
     GpuQuotaOut,
     Health,
     JobCreated,
@@ -30,14 +32,18 @@ from .schemas import (
     ProviderOut,
     ProviderUsageOut,
     SpendingOut,
+    ToolsOut,
+    UpscalerOut,
     UsageOut,
 )
+from .upscale import Upscaler, create_upscaler
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 log = logging.getLogger("zuri")
 
 ALLOWED_IMAGE_TYPES = {"image/jpeg": ".jpg", "image/png": ".png", "image/webp": ".webp"}
 MAX_PROMPT_LENGTH = 500
+MAX_EXTENDED_SECONDS = 60  # Extend stops here: each step re-encodes, and long videos get slow
 
 # Folders must exist before StaticFiles can serve them.
 settings.uploads_dir.mkdir(parents=True, exist_ok=True)
@@ -51,6 +57,7 @@ async def lifespan(app: FastAPI):
     db.init_db()
     app.state.providers = load_providers(settings)  # fails fast if misconfigured
     app.state.default_provider = settings.ai_provider
+    app.state.upscaler = create_upscaler(settings)
     log.info(
         "Zuri_V API ready. Providers: %s (default %s)",
         ", ".join(app.state.providers),
@@ -97,7 +104,25 @@ def health(request: Request) -> Health:
     """Also lists the providers on offer and what each supports, so the UI can build its controls."""
     default = request.app.state.default_provider
     entries = sorted(request.app.state.providers.values(), key=lambda entry: entry.name != default)
-    return Health(status="ok", provider=default, providers=[ProviderOut.from_entry(entry) for entry in entries])
+    upscaler: Upscaler | None = request.app.state.upscaler
+    tools = ToolsOut(
+        upscale=UpscalerOut(
+            label=upscaler.label,
+            cost_basis=upscaler.cost_basis,
+            gpu_seconds=upscaler.gpu_seconds,
+            max_video_seconds=round(upscaler.max_video_frames / 24, 1),
+            image_size=upscaler.image_size,
+            video_size=upscaler.video_size,
+        )
+        if upscaler
+        else None,
+        smooth=True,
+        extend=True,
+        max_extended_seconds=MAX_EXTENDED_SECONDS,
+    )
+    return Health(
+        status="ok", provider=default, providers=[ProviderOut.from_entry(entry) for entry in entries], tools=tools
+    )
 
 
 @app.get("/api/usage", response_model=UsageOut, tags=["meta"])
@@ -277,6 +302,146 @@ def delete_jobs(request: DeleteJobs) -> DeletedJobs:
         _delete(row)
         deleted.append(job_id)
     return DeletedJobs(deleted=deleted, skipped=skipped)
+
+
+# ---------------------------------------------------------------------------
+# Tools: make something new from a finished result. Each one is a new job
+# (a new history item); the original stays as it was.
+# ---------------------------------------------------------------------------
+
+
+@app.post("/api/jobs/{job_id}/upscale", response_model=JobCreated, status_code=status.HTTP_202_ACCEPTED, tags=["tools"])
+def upscale_job(job_id: str, request: Request, background_tasks: BackgroundTasks) -> JobCreated:
+    """Make a finished image or video bigger and sharper (SeedVR2). Uses free GPU quota."""
+    upscaler: Upscaler | None = request.app.state.upscaler
+    if upscaler is None:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Upscaling isn't set up on this server.")
+    parent = _finished_parent(job_id)
+    if parent["kind"] == "video":
+        info = _probe(parent)
+        if info.frames > upscaler.max_video_frames + 1:
+            longest = upscaler.max_video_frames / info.fps
+            raise HTTPException(
+                status.HTTP_422_UNPROCESSABLE_CONTENT,
+                f"Upscaling works on videos up to {longest:.0f} s. This one is {info.duration:.1f} s. "
+                "Upscale a clip before you extend it.",
+            )
+    _check_gpu_quota(upscaler)
+    new_id = _new_tool_job(parent, "upscale")
+    background_tasks.add_task(run_upscale_job, new_id, upscaler)
+    return JobCreated(job_id=new_id, status="queued")
+
+
+@app.post("/api/jobs/{job_id}/smooth", response_model=JobCreated, status_code=status.HTTP_202_ACCEPTED, tags=["tools"])
+def smooth_job(job_id: str, background_tasks: BackgroundTasks) -> JobCreated:
+    """Smoother motion: doubles the frame rate (up to 60 fps). Runs on this server: free, no GPU."""
+    parent = _finished_parent(job_id, video_only=True)
+    info = _probe(parent)
+    if info.fps >= 50:
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT, f"This video is already smooth ({info.fps:g} frames a second)."
+        )
+    new_id = _new_tool_job(parent, "smooth")
+    background_tasks.add_task(run_smooth_job, new_id)
+    return JobCreated(job_id=new_id, status="queued")
+
+
+@app.post("/api/jobs/{job_id}/extend", response_model=JobCreated, status_code=status.HTTP_202_ACCEPTED, tags=["tools"])
+def extend_job(job_id: str, body: ExtendRequest, request: Request, background_tasks: BackgroundTasks) -> JobCreated:
+    """
+    Make the video longer: a new clip starts from its last frame (same model and
+    quality) and is joined on. Costs what a new clip costs on that model.
+    """
+    parent = _finished_parent(job_id, video_only=True)
+    prompt = body.prompt.strip()
+    if not prompt:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Describe what happens next.")
+    entry = request.app.state.providers.get(parent["provider"])
+    if entry is None:
+        raise HTTPException(
+            status.HTTP_400_BAD_REQUEST, "The model that made this video isn't on offer any more, so it can't be extended."
+        )
+    duration, quality = _validate_settings(entry.video.capabilities, body.duration_seconds, None, parent["quality"])
+    info = _probe(parent)
+    if info.duration + duration > MAX_EXTENDED_SECONDS + 0.5:
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT,
+            f"Videos can be extended up to {MAX_EXTENDED_SECONDS} s. This one is already {info.duration:.0f} s.",
+        )
+
+    new_id = uuid.uuid4().hex
+    start_frame = f"{new_id}.png"
+    try:
+        media.last_frame(settings.videos_dir / parent["video_filename"], settings.uploads_dir / start_frame)
+    except ProviderError as exc:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(exc)) from exc
+    db.create_job(
+        prompt=prompt,
+        provider=parent["provider"],
+        image_filename=start_frame,
+        duration_seconds=duration,  # the new clip's length; the job runner sets the total at the end
+        quality=quality,
+        job_id=new_id,
+        action="extend",
+        parent_id=parent["id"],
+    )
+    background_tasks.add_task(run_extend_job, new_id, entry.video)
+    return JobCreated(job_id=new_id, status="queued")
+
+
+def _finished_parent(job_id: str, video_only: bool = False) -> dict:
+    row = _visible_job(job_id)
+    if row["status"] != "done":
+        raise HTTPException(status.HTTP_409_CONFLICT, "This isn't finished yet.")
+    if video_only and row["kind"] != "video":
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "This only works on videos.")
+    return row
+
+
+def _probe(row: dict) -> media.VideoInfo:
+    try:
+        return media.probe(settings.videos_dir / row["video_filename"])
+    except ProviderError as exc:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(exc)) from exc
+
+
+def _check_gpu_quota(upscaler: Upscaler) -> None:
+    """Say so straight away if there isn't enough free GPU time left, instead of failing later."""
+    if not upscaler.gpu_seconds or not settings.hf_token:
+        return
+    try:
+        quota = usage.hf_gpu_quota(settings.hf_token)
+    except Exception as exc:  # can't check: let the job try
+        log.warning("Couldn't read the ZeroGPU quota: %s", exc)
+        return
+    if quota.remaining_seconds < upscaler.gpu_seconds:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            f"Upscaling needs {upscaler.gpu_seconds} s of free GPU time and {quota.remaining_seconds:.0f} s "
+            "are left today. The quota refills about a day after you first used it.",
+        )
+
+
+def _new_tool_job(parent: dict, action: str) -> str:
+    """A new job with the same prompt and settings as `parent`, owning a copy of its photo."""
+    new_id = uuid.uuid4().hex
+    source = settings.uploads_dir / parent["image_filename"]
+    image_filename = f"{new_id}{source.suffix}"
+    # Each job owns its files, so deleting one never breaks another.
+    shutil.copyfile(source, settings.uploads_dir / image_filename)
+    db.create_job(
+        prompt=parent["prompt"],
+        provider=parent["provider"],
+        image_filename=image_filename,
+        duration_seconds=parent["duration_seconds"],
+        seed=parent["seed"],
+        quality=parent["quality"],
+        job_id=new_id,
+        kind=parent["kind"],
+        action=action,
+        parent_id=parent["id"],
+    )
+    return new_id
 
 
 def _visible_job(job_id: str) -> dict:

@@ -1,10 +1,12 @@
 import { useEffect, useState, type ReactNode, type Ref } from 'react'
-import { downloadResult, mediaUrl, resultUrl, type Job, type Provider } from '../lib/api'
+import { downloadResult, mediaUrl, resultUrl, type Job, type Provider, type Tools } from '../lib/api'
 import { formatBytes, formatClock } from '../lib/format'
+import { ACTION_LABELS, ACTION_RUNNING } from '../lib/tools'
 import { card, cardHeading, primaryButton, secondaryButton } from '../lib/ui'
 import { FieldError } from './FieldError'
 import { AlertCircleIcon, DownloadIcon, GhostMark, Spinner, WifiOffIcon } from './icons'
 import { JobManage, type ManageActions } from './JobManage'
+import { JobTools } from './JobTools'
 import type { Mode } from './ModeSwitch'
 
 interface Props {
@@ -24,6 +26,11 @@ interface Props {
   onAnimate: (job: Job) => Promise<void>
   /** Star, rename, use again and delete, for finished jobs. */
   manage: ManageActions
+  /** Upscale, smooth and extend, for finished jobs. */
+  tools: Tools | null
+  /** Free Hugging Face GPU seconds left today, when known. */
+  gpuLeft: number | null
+  onToolStarted: (jobId: string) => void
 }
 
 const WAIT_HINTS: Record<string, string> = {
@@ -36,6 +43,11 @@ const EDIT_WAIT_HINTS: Record<string, string> = {
   mock: 'The mock provider takes a few seconds.',
   hf_space: 'This usually takes under a minute.',
   xai: 'This usually takes under a minute.',
+}
+
+const TOOL_WAIT_HINTS: Record<string, string> = {
+  upscale: 'Upscaling usually takes 1–3 minutes.',
+  smooth: 'Smoothing runs on this server and usually takes under a minute.',
 }
 
 const ERROR_TITLES: Record<string, string> = {
@@ -63,6 +75,9 @@ function StageContent({
   onReuseSeed,
   onAnimate,
   manage,
+  tools,
+  gpuLeft,
+  onToolStarted,
 }: Omit<Props, 'ref'>) {
   const jobProvider = job ? providers.find((p) => p.id === job.provider) : undefined
   if (submitting) {
@@ -98,6 +113,7 @@ function StageContent({
           }
           onAnimate={onAnimate}
         />
+        <JobTools key={`tools-${job.id}`} job={job} tools={tools} provider={jobProvider} gpuLeft={gpuLeft} onStarted={onToolStarted} />
         <JobManage key={job.id} job={job} {...manage} />
       </>
     )
@@ -114,6 +130,7 @@ function StageContent({
           canReuseSeed={!!caps?.supports_seed}
           onReuseSeed={() => onReuseSeed(job)}
         />
+        <JobTools key={`tools-${job.id}`} job={job} tools={tools} provider={jobProvider} gpuLeft={gpuLeft} onStarted={onToolStarted} />
         <JobManage key={job.id} job={job} {...manage} />
       </>
     )
@@ -183,7 +200,13 @@ function InProgress({ job }: { job: Job }) {
       <div className="flex items-center justify-between gap-3">
         <span className="inline-flex items-center gap-2 text-[15px] font-semibold lg:text-[17px]">
           <span aria-hidden="true" className={`size-2 rounded-full lg:size-[9px] ${queued ? 'bg-faint' : 'bg-accent'}`} />
-          {queued ? 'Waiting in queue' : job.kind === 'image' ? 'Editing' : 'Generating'}
+          {queued
+            ? 'Waiting in queue'
+            : job.action
+              ? ACTION_RUNNING[job.action]
+              : job.kind === 'image'
+                ? 'Editing'
+                : 'Generating'}
         </span>
         <span className="text-[15px] font-semibold tabular-nums lg:text-[17px]">{formatClock(elapsed)}</span>
       </div>
@@ -211,7 +234,9 @@ function InProgress({ job }: { job: Job }) {
         )}
       </div>
       <p className="text-sm text-muted lg:text-[15px]">
-        {(job.kind === 'image' ? EDIT_WAIT_HINTS : WAIT_HINTS)[job.provider] ?? 'This can take a few minutes.'}
+        {(job.action && TOOL_WAIT_HINTS[job.action]) ??
+          (job.kind === 'image' ? EDIT_WAIT_HINTS : WAIT_HINTS)[job.provider] ??
+          'This can take a few minutes.'}
       </p>
     </div>
   )
@@ -233,6 +258,7 @@ function Result({
   const [downloadError, setDownloadError] = useState<string | null>(null)
 
   const details = [
+    job.action ? ACTION_LABELS[job.action] : null,
     `${job.duration_seconds} s`,
     qualityLabel,
     job.cost_usd !== null ? `$${job.cost_usd.toFixed(2)}` : null,
@@ -307,7 +333,7 @@ function ImageResult({
 
   const url = resultUrl(job)!
   const format = url.split('.').pop()?.toUpperCase().replace('JPEG', 'JPG') ?? ''
-  const details = [qualityLabel, job.cost_usd !== null ? `$${job.cost_usd.toFixed(2)}` : null].filter(Boolean)
+  const details = [job.action ? ACTION_LABELS[job.action] : null, qualityLabel, job.cost_usd !== null ? `$${job.cost_usd.toFixed(2)}` : null].filter(Boolean)
 
   return (
     <>

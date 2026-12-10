@@ -11,6 +11,7 @@ from .providers import Capabilities, ImageEditor, ProviderEntry
 
 JobStatus = Literal["queued", "running", "done", "failed"]
 JobKind = Literal["video", "image"]
+JobAction = Literal["upscale", "smooth", "extend"]
 
 
 class JobOut(BaseModel):
@@ -20,6 +21,9 @@ class JobOut(BaseModel):
     prompt: str
     title: str | None = None  # a name the user gave it in History
     starred: bool = False
+    # Made from another job's result (null for a normal generation or edit).
+    action: JobAction | None = None
+    parent_id: str | None = None
     provider: str
     duration_seconds: float
     seed: int | None = None
@@ -44,6 +48,8 @@ class JobOut(BaseModel):
             prompt=row["prompt"],
             title=row["title"],
             starred=bool(row["starred"]),
+            action=row["action"],
+            parent_id=row["parent_id"],
             provider=row["provider"],
             duration_seconds=row["duration_seconds"],
             seed=row["seed"],
@@ -74,6 +80,13 @@ class DeleteJobs(BaseModel):
 class DeletedJobs(BaseModel):
     deleted: list[str]
     skipped: list[str]  # still queued or running, or not found
+
+
+class ExtendRequest(BaseModel):
+    """POST /api/jobs/{id}/extend: what happens in the next clip."""
+
+    prompt: str = Field(..., min_length=1, max_length=500)
+    duration_seconds: float | None = None  # the new clip's length; empty = the model's default
 
 
 class JobCreated(BaseModel):
@@ -173,7 +186,26 @@ class ProviderOut(BaseModel):
         )
 
 
+class UpscalerOut(BaseModel):
+    label: str
+    cost_basis: Literal["free", "gpu_quota"]
+    gpu_seconds: int | None  # GPU quota a run needs (you must have this much left)
+    max_video_seconds: float  # longer videos can't be upscaled
+    image_size: str
+    video_size: str
+
+
+class ToolsOut(BaseModel):
+    """Things you can do to a finished result."""
+
+    upscale: UpscalerOut | None  # null when no upscaler is set up
+    smooth: bool
+    extend: bool
+    max_extended_seconds: float  # an extended video can't grow past this
+
+
 class Health(BaseModel):
     status: Literal["ok"]
     provider: str  # the one selected by default (AI_PROVIDER)
     providers: list[ProviderOut]  # every provider on offer, the default first
+    tools: ToolsOut

@@ -52,6 +52,9 @@ ADDED_COLUMNS = {
     "starred": "INTEGER NOT NULL DEFAULT 0",  # 1 = starred
     # When the user deleted it. The row stays (without its files) so spending totals stay right.
     "deleted_at": "TEXT",
+    # Made from another job's result: upscale | smooth | extend, and which job it came from.
+    "action": "TEXT",
+    "parent_id": "TEXT",
 }
 
 
@@ -100,14 +103,16 @@ def create_job(
     quality: str | None = None,
     job_id: str | None = None,
     kind: str = "video",
+    action: str | None = None,
+    parent_id: str | None = None,
 ) -> dict[str, Any]:
     job_id = job_id or uuid.uuid4().hex
     now = _now()
     with connect() as conn:
         conn.execute(
             "INSERT INTO jobs (id, status, kind, prompt, provider, image_filename, duration_seconds, seed, "
-            "quality, created_at, updated_at) VALUES (?, 'queued', ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-            (job_id, kind, prompt, provider, image_filename, duration_seconds, seed, quality, now, now),
+            "quality, action, parent_id, created_at, updated_at) VALUES (?, 'queued', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (job_id, kind, prompt, provider, image_filename, duration_seconds, seed, quality, action, parent_id, now, now),
         )
     return get_job(job_id)  # type: ignore[return-value]
 
@@ -116,7 +121,7 @@ def update_job(job_id: str, **fields: Any) -> None:
     # Only allow known columns, so a typo can't turn into bad SQL.
     allowed = {
         "status", "video_filename", "edited_filename", "error_code", "error_message", "seed", "progress", "cost_usd",
-        "title", "starred", "deleted_at",
+        "title", "starred", "deleted_at", "duration_seconds",
     }
     unknown = set(fields) - allowed
     if unknown:

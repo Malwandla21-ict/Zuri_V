@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { mediaUrl, resultUrl, type HistoryFilter, type Job } from '../lib/api'
 import { capitalize, formatSeconds, timeAgo } from '../lib/format'
+import { ACTION_LABELS } from '../lib/tools'
 import { card, cardHeading, secondaryButton } from '../lib/ui'
 import { FieldError } from './FieldError'
 import { CheckIcon, RefreshIcon, SearchIcon, Spinner, StarIcon, TrashIcon } from './icons'
@@ -311,7 +312,11 @@ function HistoryItem({
 function Meta({ job }: { job: Job }) {
   switch (job.status) {
     case 'done':
-      return <span className="text-[13px] text-muted">{capitalize(timeAgo(job.created_at))}</span>
+      return (
+        <span className="text-[13px] text-muted">
+          {job.action ? `${ACTION_LABELS[job.action]} · ${timeAgo(job.created_at)}` : capitalize(timeAgo(job.created_at))}
+        </span>
+      )
     case 'failed':
       return <span className="text-[13px] font-medium text-danger">Failed</span>
     case 'queued':

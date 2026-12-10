@@ -400,6 +400,14 @@ export default function App() {
     window.scrollTo({ top: 0, behavior: scrollBehavior() })
   }
 
+  /** Upscale, smooth or extend started: follow the new job in the Result card. */
+  function handleToolStarted(jobId: string) {
+    setPickedJob(null)
+    setActiveJobId(jobId)
+    loadHistory()
+    revealResult()
+  }
+
   /** Rename or star: update the job everywhere it's shown. */
   async function handleUpdateJob(job: Job, changes: { title?: string | null; starred?: boolean }) {
     const updated = await updateJob(job.id, changes)
@@ -605,6 +613,9 @@ export default function App() {
               onReuseSeed={handleReuseSeed}
               onAnimate={handleAnimate}
               manage={{ onUpdate: handleUpdateJob, onDelete: handleDeleteJob, onUseAgain: handleUseAgain }}
+              tools={health?.tools ?? null}
+              gpuLeft={usage.find((u) => u.id === 'hf_space')?.gpu_quota?.remaining_seconds ?? null}
+              onToolStarted={handleToolStarted}
             />
           </div>
 

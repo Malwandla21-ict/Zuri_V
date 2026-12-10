@@ -30,6 +30,11 @@ New to the code? Start with the short [developer guide](docs/DEVELOPER_GUIDE.pdf
 - **History you can manage:** every video and edit, kept in SQLite. Filter (videos, images,
   starred), search prompts and names, load more, star, rename, delete one or several at once,
   and **Use again** to put a job's photo, prompt, model and settings back in the form.
+- **Improve a result:** **Upscale** (SeedVR2 redraws fine detail: images to about 2560 × 1440,
+  videos to 720p; free, but each run needs 100 s of GPU quota), **Smooth** (doubles the frame rate
+  on our own server, free and unlimited) and **Extend** (a new clip starts on the last frame and
+  is joined on, up to 60 s in total). Each makes a new history item; the original stays.
+  Edited images are saved as PNG, even when the AI sends WebP.
 - **Clear errors** for the things that really go wrong: out of quota or credit, blocked by the
   content filter, image too small or too large, service unreachable.
 - **Works on a phone** on the same Wi-Fi, with the API keys staying on the PC.
@@ -205,7 +210,7 @@ no login, so any visitor could spend the xAI credit.
 - [x] Phase 4: deployment setup (Dockerfile, deploy script, guide). Ready, intentionally not deployed.
 - [x] Phase 5: portfolio polish (README, diagrams, demo)
 - [x] Extras: xAI provider with sound, phone access, UI redesign, image editing, model switching,
-  free Qwen image edits, quota and credit tracking, history management
+  free Qwen image edits, quota and credit tracking, history management, upscale/smooth/extend
 
 ## Limits
 

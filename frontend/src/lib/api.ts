@@ -11,6 +11,8 @@ const API_URL = import.meta.env.DEV ? '' : (import.meta.env.VITE_API_URL ?? '').
 export type JobStatus = 'queued' | 'running' | 'done' | 'failed'
 /** "image" is an image edit; "video" is image-to-video. */
 export type JobKind = 'video' | 'image'
+/** Made from another job's result: bigger and sharper, smoother motion, or longer. */
+export type JobAction = 'upscale' | 'smooth' | 'extend'
 export type ErrorCode = 'quota_exceeded' | 'content_blocked' | 'provider_error' | 'internal_error'
 
 // Mirrors JobOut in backend/app/schemas.py
@@ -22,6 +24,9 @@ export interface Job {
   /** A name the user gave it in History, or null. */
   title: string | null
   starred: boolean
+  /** Made from another job's result (null for a normal generation or edit). */
+  action: JobAction | null
+  parent_id: string | null
   provider: string
   duration_seconds: number
   seed: number | null
@@ -81,6 +86,24 @@ export interface Health {
   provider: string
   /** Every provider on offer, the default first. */
   providers: Provider[]
+  tools: Tools
+}
+
+/** What you can do to a finished result. Mirrors ToolsOut in backend/app/schemas.py */
+export interface Tools {
+  /** null when no upscaler is set up. */
+  upscale: {
+    label: string
+    cost_basis: 'free' | 'gpu_quota'
+    /** Free GPU time one run needs: you must have this much left. */
+    gpu_seconds: number | null
+    max_video_seconds: number
+    image_size: string
+    video_size: string
+  } | null
+  smooth: boolean
+  extend: boolean
+  max_extended_seconds: number
 }
 
 /** What's left to spend for one provider. Mirrors ProviderUsageOut in backend/app/schemas.py */
@@ -158,7 +181,7 @@ export function createJob(
   image: File,
   prompt: string,
   settings: JobSettings,
-): Promise<{ job_id: string; status: JobStatus }> {
+): Promise<JobCreated> {
   const form = new FormData()
   form.append('image', image)
   form.append('prompt', prompt)
@@ -176,7 +199,7 @@ export function createEdit(
   prompt: string,
   provider: string,
   quality: string | null,
-): Promise<{ job_id: string; status: JobStatus }> {
+): Promise<JobCreated> {
   const form = new FormData()
   form.append('image', image)
   form.append('prompt', prompt)
@@ -227,6 +250,31 @@ export function deleteJobs(ids: string[]): Promise<{ deleted: string[]; skipped:
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ ids }),
+  })
+}
+
+/** The answer when a job starts. Mirrors JobCreated. */
+export interface JobCreated {
+  job_id: string
+  status: JobStatus
+}
+
+/** Make a finished image or video bigger and sharper. Starts a new job. */
+export function upscaleJob(id: string): Promise<JobCreated> {
+  return request<JobCreated>(`/api/jobs/${encodeURIComponent(id)}/upscale`, { method: 'POST' })
+}
+
+/** Smoother motion (double the frame rate). Starts a new job. */
+export function smoothJob(id: string): Promise<JobCreated> {
+  return request<JobCreated>(`/api/jobs/${encodeURIComponent(id)}/smooth`, { method: 'POST' })
+}
+
+/** Add a clip that starts on the video's last frame. Starts a new job. */
+export function extendJob(id: string, prompt: string, durationSeconds: number): Promise<JobCreated> {
+  return request<JobCreated>(`/api/jobs/${encodeURIComponent(id)}/extend`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ prompt, duration_seconds: durationSeconds }),
   })
 }
 

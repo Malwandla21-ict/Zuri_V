@@ -39,6 +39,9 @@ backend/
 | PATCH  | `/api/jobs/{id}`  | JSON `{title, starred}` (send only what changes; a blank title removes it) |
 | DELETE | `/api/jobs/{id}`  | delete a finished job and its files → `204` (`409` while it's still running) |
 | POST   | `/api/jobs/delete`| JSON `{ids: [...]}` → `{deleted, skipped}` (unfinished or unknown ids are skipped) |
+| POST   | `/api/jobs/{id}/upscale` | bigger, sharper copy of a finished image or video (videos up to ~5 s) → `202 {job_id}` |
+| POST   | `/api/jobs/{id}/smooth`  | double the frame rate (up to 60 fps), on this server → `202 {job_id}` |
+| POST   | `/api/jobs/{id}/extend`  | JSON `{prompt, duration_seconds?}`: next clip from the last frame, joined on → `202 {job_id}` |
 | GET    | `/api/usage`      | per provider: free GPU quota left (`hf_space`), spending today/this month and credit left (`xai`) |
 | GET    | `/api/health`     | `{status, provider, providers: [{id, label, capabilities, image_edit}]}` |
 | GET    | `/media/videos/…` | generated videos (static files)                        |
@@ -86,6 +89,13 @@ in `.env` picks the default. To offer only some, list them: `PROVIDERS=mock,xai`
   4-step "Lightning" Space (`HF_EDIT_SPACE_ID`), about 15–30 s each. Both spend the same free
   ZeroGPU quota. Public Spaces come and go: if one breaks, point the setting at another Space
   with the same inputs.
+- **Tools** make a new job from a finished one (`action` = upscale/smooth/extend, `parent_id` =
+  the original). Upscale uses SeedVR2 on Hugging Face (`HF_UPSCALE_SPACE_ID`, default
+  `ByteDance-Seed/SeedVR2-3B`): it reserves 100 s of ZeroGPU per run, so a free account gets
+  2–3 a day, and the API says so up front when there isn't enough left. `UPSCALER=mock` (a
+  plain 2× resize) is the default without an `HF_TOKEN`; `UPSCALER=none` hides it. Smooth and
+  the joining in Extend use ffmpeg from the `imageio-ffmpeg` package: no install, no GPU.
+  Extend uses the original's model again and costs what a new clip costs there.
 - `xai`: Grok Imagine Video 1.5 (Draft = `-lite` at 720p, Best = full model at 1080p).
   Image edits use `grok-imagine-image` (Standard) or `grok-imagine-image-2.0` (Best).
   Prices from https://docs.grok.com/docs/models. The real cost of each job is recorded.
