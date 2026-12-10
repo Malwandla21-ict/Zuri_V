@@ -202,7 +202,12 @@ def edit(client, png, prompt="make it an oil painting", **extra):
 
 def test_health_offers_image_editing(client):
     image_edit = client.get("/api/health").json()["providers"][0]["image_edit"]
-    assert image_edit == {"cost_basis": "free", "qualities": [], "min_pixels": 512}
+    assert image_edit == {
+        "label": "Mock provider (image unchanged)",
+        "cost_basis": "free",
+        "qualities": [],
+        "min_pixels": 512,
+    }
 
 
 def test_edit_lifecycle_ends_with_an_image(client, png):

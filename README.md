@@ -44,7 +44,7 @@ flowchart LR
     Files[("data/<br/>uploads, videos, edits")]
     Providers{{"Provider interface"}}
     Mock["mock<br/>(free, fake)"]
-    HF["hf_space<br/>Wan 2.2 on Hugging Face<br/>(free GPU quota)"]
+    HF["hf_space<br/>Wan 2.2 videos + Qwen edits<br/>on Hugging Face (free GPU quota)"]
     XAI["xai<br/>Grok Imagine<br/>(paid API)"]
 
     Browser -- "POST /api/jobs, /api/edits<br/>GET /api/jobs/{id}" --> API
@@ -97,7 +97,7 @@ changes.
 | Provider   | Video length | Sound | Image editing | Cost |
 | ---------- | ------------ | ----- | ------------- | ---- |
 | `mock`     | 1–15 s       | no    | yes (returns the image unchanged) | free |
-| `hf_space` | 1–5 s        | no    | no            | free, a few videos a day |
+| `hf_space` | 1–5 s        | no    | yes (Qwen Image Edit) | free, a few videos or edits a day |
 | `xai`      | 1–15 s       | yes   | yes           | video $0.02/s (720p) or $0.08/s (1080p); edits $0.02 or $0.04 per image |
 
 ## Stack
@@ -106,7 +106,7 @@ changes.
 | -------- | ---- |
 | Frontend | React 19, Vite, TypeScript, Tailwind CSS v4 |
 | Backend  | Python 3.12, FastAPI, SQLite, httpx, `gradio_client` |
-| AI       | Wan 2.2 on a Hugging Face ZeroGPU Space, Grok Imagine via the xAI API |
+| AI       | Wan 2.2 and Qwen-Image-Edit on Hugging Face ZeroGPU Spaces, Grok Imagine via the xAI API |
 | Tests    | pytest with a fake xAI server (no network, no credit spent) |
 
 ## Repo layout
@@ -145,7 +145,7 @@ You need Python 3.12 and Node.js.
 4. Double-click `start-zuri.bat`. It opens two windows, the backend and the frontend.
    Open http://localhost:5173. Close both windows to stop.
 
-To use a real AI, add `HF_TOKEN` (Wan 2.2, free) and/or `XAI_API_KEY` (Grok Imagine, paid) to
+To use a real AI, add `HF_TOKEN` (Wan 2.2 videos and Qwen edits, free) and/or `XAI_API_KEY` (Grok Imagine, paid) to
 `.env` and restart: each one with a key appears in the app's Model menu. `AI_PROVIDER` picks
 the one selected by default. See [backend/README.md](backend/README.md) for the API and
 provider details.

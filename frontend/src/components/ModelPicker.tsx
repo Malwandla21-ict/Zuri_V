@@ -1,5 +1,6 @@
 import type { Provider } from '../lib/api'
 import { formatSeconds } from '../lib/format'
+import { modelLabel } from '../lib/models'
 import { ChevronIcon } from './icons'
 import type { Mode } from './ModeSwitch'
 
@@ -29,7 +30,7 @@ export function ModelPicker({ providers, selected, mode, onChange, disabled }: P
         >
           {providers.map((provider) => (
             <option key={provider.id} value={provider.id}>
-              {provider.label}
+              {modelLabel(provider, mode)}
             </option>
           ))}
         </select>
@@ -50,6 +51,7 @@ function modelSummary(provider: Provider, mode: Mode): string {
     const edit = provider.image_edit
     const prices = edit?.qualities.map((q) => q.usd_per_image).filter((p): p is number => p !== null) ?? []
     if (edit?.cost_basis === 'usd' && prices.length) return `From $${Math.min(...prices).toFixed(2)} per image`
+    if (edit?.cost_basis === 'gpu_quota') return 'Free daily GPU quota · shared with Wan videos'
     return 'Free · returns your image unchanged'
   }
 

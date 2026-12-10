@@ -170,6 +170,7 @@ class XAIProvider(VideoProvider):
 
 class XAIImageEditor(ImageEditor):
     name = "xai"
+    label = "Grok Imagine (xAI)"
     capabilities = ImageEditCapabilities(
         cost_basis="usd",
         qualities=(

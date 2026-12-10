@@ -31,6 +31,7 @@ const WAIT_HINTS: Record<string, string> = {
 
 const EDIT_WAIT_HINTS: Record<string, string> = {
   mock: 'The mock provider takes a few seconds.',
+  hf_space: 'This usually takes under a minute.',
   xai: 'This usually takes under a minute.',
 }
 

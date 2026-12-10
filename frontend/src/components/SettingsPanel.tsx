@@ -182,7 +182,6 @@ export function EditSettingsPanel({ caps, open, onToggle, quality, onQualityChan
   const selected = caps.qualities.find((q) => q.id === quality)
   const price = selected?.usd_per_image ?? null
   const summary = selected ? [selected.label.split(' · ')[0], price !== null ? `$${price.toFixed(2)}` : null] : ['Free']
-  const amount = 'font-semibold text-ink'
 
   return (
     <details open={open} onToggle={(e) => onToggle(e.currentTarget.open)} className="rounded-box border border-line">
@@ -212,17 +211,30 @@ export function EditSettingsPanel({ caps, open, onToggle, quality, onQualityChan
           </fieldset>
         )}
         <p className="text-sm text-muted">
-          {caps.cost_basis === 'usd' && price !== null ? (
-            <>
-              Costs about <strong className={amount}>${price.toFixed(2)}</strong> per edited image
-            </>
-          ) : (
-            'Free (mock provider returns your image unchanged).'
-          )}
+          <EditCostNote caps={caps} price={price} />
         </p>
       </div>
     </details>
   )
+}
+
+function EditCostNote({ caps, price }: { caps: ImageEditCapabilities; price: number | null }) {
+  const amount = 'font-semibold text-ink'
+  if (caps.cost_basis === 'usd' && price !== null) {
+    return (
+      <>
+        Costs about <strong className={amount}>${price.toFixed(2)}</strong> per edited image
+      </>
+    )
+  }
+  if (caps.cost_basis === 'gpu_quota') {
+    return (
+      <>
+        Reserves about <strong className={amount}>20 s</strong> of free GPU quota per edit
+      </>
+    )
+  }
+  return <>Free (mock provider returns your image unchanged).</>
 }
 
 function CostNote({

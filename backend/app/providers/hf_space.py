@@ -1,7 +1,12 @@
 """
-Real provider: calls a public Wan 2.2 image-to-video Hugging Face Space
-through gradio_client. The same calls as scripts/generate_once.py (Phase 1),
-wrapped in the VideoProvider interface.
+Free providers on Hugging Face Spaces, called through gradio_client:
+
+- HFSpaceProvider: Wan 2.2 image-to-video. The same calls as
+  scripts/generate_once.py (Phase 1), wrapped in the VideoProvider interface.
+- HFSpaceImageEditor: Qwen-Image-Edit, a free open image-editing model from the
+  same company as Wan, run on a fast "Lightning" (4-step) Space.
+
+Both spend the same free ZeroGPU quota that comes with HF_TOKEN.
 """
 
 import logging
@@ -14,6 +19,9 @@ from .base import (
     Capabilities,
     GenerationOptions,
     GenerationResult,
+    ImageEditCapabilities,
+    ImageEditor,
+    ImageEditResult,
     ProgressCallback,
     ProviderError,
     QuotaExceededError,
@@ -22,6 +30,8 @@ from .base import (
 
 log = logging.getLogger(__name__)
 
+# A Space whose jobs ask for more GPU time than a free account may use at once.
+TOO_LONG_PHRASES = ("larger than the maximum allowed",)
 QUOTA_PHRASES = ("quota", "exceeded your gpu", "gpu duration", "pro account", "retry in", "try again in")
 BUSY_PHRASES = ("no gpu", "gpu is not available", "queue is full", "too many requests")
 
@@ -80,7 +90,7 @@ class HFSpaceProvider(VideoProvider):
                 api_name="/generate_video",
             )
         except Exception as exc:
-            raise self._friendly_error(exc) from exc
+            raise _friendly_error(exc, "video") from exc
 
         # Depending on the gradio version, video is a path string or {"video": path}.
         video_path = video["video"] if isinstance(video, dict) else video
@@ -89,17 +99,88 @@ class HFSpaceProvider(VideoProvider):
         shutil.copy(video_path, output_path)
         return GenerationResult(seed=int(used_seed) if used_seed is not None else options.seed)
 
-    @staticmethod
-    def _friendly_error(exc: Exception) -> ProviderError:
-        """Turn raw Space errors into messages a user can understand."""
-        raw = str(exc)
-        log.warning("Space call failed: %s", raw)  # the full detail goes to the server log only
-        text = raw.lower()
-        if any(phrase in text for phrase in QUOTA_PHRASES):
-            return QuotaExceededError(
-                "The free Hugging Face GPU quota is used up for now. It refills over time "
-                "(roughly daily). Please try again later."
+
+
+class HFSpaceImageEditor(ImageEditor):
+    name = "hf_space"  # offered under the same provider as Wan, so one HF_TOKEN turns on both
+    label = "Qwen Image Edit on Hugging Face"
+    capabilities = ImageEditCapabilities(cost_basis="gpu_quota", min_pixels=64)
+
+    # The Space's fast "Lightning" setup: 4 steps at guidance 1. More steps would
+    # ask for more GPU time than a free account gets per job.
+    STEPS = 4
+    GUIDANCE = 1.0
+    AUTO_SIZE = 256  # 256 x 256 tells the Space to keep the input's shape
+
+    def __init__(self, space_id: str, token: str | None) -> None:
+        if not token:
+            raise ProviderError("HF_TOKEN is not set, so the hf_space provider can't run.")
+        self.space_id = space_id
+        self.token = token
+
+    def edit(self, image_path: Path, prompt: str, quality: str | None) -> ImageEditResult:
+        try:
+            client = Client(self.space_id, token=self.token, verbose=False)
+        except Exception as exc:
+            log.exception("Could not connect to Space %s", self.space_id)
+            raise ProviderError(
+                "The image editor is unavailable right now (it may be asleep or restarting). "
+                "Please try again in a few minutes."
+            ) from exc
+
+        try:
+            gallery, _seed = client.predict(
+                images=[{"image": handle_file(str(image_path)), "caption": None}],
+                prompt=prompt,
+                seed=0,
+                randomize_seed=True,
+                true_guidance_scale=self.GUIDANCE,
+                num_inference_steps=self.STEPS,
+                height=self.AUTO_SIZE,
+                width=self.AUTO_SIZE,
+                rewrite_prompt=False,  # use the prompt as written (rewriting calls another paid AI)
+                api_name="/infer",
             )
-        if any(phrase in text for phrase in BUSY_PHRASES):
-            return ProviderError("The AI service is busy right now. Please try again in a few minutes.")
-        return ProviderError("The AI service couldn't generate this video. Please try a different image or prompt.")
+        except Exception as exc:
+            raise _friendly_error(exc, "image") from exc
+
+        path = _first_image_path(gallery)
+        if path is None:
+            raise ProviderError("The image editor finished but didn't return an image. Please try again.")
+        extension = path.suffix.lower().replace(".jpeg", ".jpg")
+        if extension not in (".jpg", ".png", ".webp"):
+            raise ProviderError("The image editor returned a file type we can't show. Please try again.")
+        return ImageEditResult(content=path.read_bytes(), extension=extension)
+
+
+def _first_image_path(gallery) -> Path | None:
+    """The Space returns a gallery: [{"image": path or {"path": ...}, "caption": ...}, ...]."""
+    if not isinstance(gallery, list) or not gallery:
+        return None
+    item = gallery[0]
+    image = item.get("image") if isinstance(item, dict) else item
+    if isinstance(image, dict):
+        image = image.get("path")
+    if not image or not Path(image).is_file():
+        return None
+    return Path(image)
+
+
+def _friendly_error(exc: Exception, what: str) -> ProviderError:
+    """Turn raw Space errors into messages a user can understand."""
+    raw = str(exc)
+    log.warning("Space call failed: %s", raw)  # the full detail goes to the server log only
+    text = raw.lower()
+    if any(phrase in text for phrase in TOO_LONG_PHRASES):
+        return ProviderError(
+            "This Hugging Face Space needs more GPU time per job than a free account allows. "
+            "Point the app at a faster Space."
+        )
+    if any(phrase in text for phrase in QUOTA_PHRASES):
+        return QuotaExceededError(
+            "The free Hugging Face GPU quota is used up for now. It refills over time "
+            "(roughly daily). Please try again later."
+        )
+    if any(phrase in text for phrase in BUSY_PHRASES):
+        return ProviderError("The AI service is busy right now. Please try again in a few minutes.")
+    return ProviderError(f"The AI service couldn't make this {what}. Please try a different image or prompt.")

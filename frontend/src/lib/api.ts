@@ -55,7 +55,9 @@ export interface Capabilities {
 
 /** What a provider's image editor supports. Mirrors ImageEditCapabilitiesOut. */
 export interface ImageEditCapabilities {
-  cost_basis: 'free' | 'usd'
+  /** The editing model's name; it can differ from the provider's video model (Wan videos, Qwen edits). */
+  label: string
+  cost_basis: 'free' | 'gpu_quota' | 'usd'
   qualities: QualityOption[]
   /** Smallest input image the service accepts, as width × height. */
   min_pixels: number

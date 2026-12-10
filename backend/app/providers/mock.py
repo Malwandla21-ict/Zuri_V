@@ -70,6 +70,7 @@ class MockProvider(VideoProvider):
 
 class MockImageEditor(ImageEditor):
     name = "mock"
+    label = "Mock provider (image unchanged)"
     # Same minimum input size as xAI, so the UI's size check can be tried for free.
     capabilities = ImageEditCapabilities(cost_basis="free", min_pixels=512)
 

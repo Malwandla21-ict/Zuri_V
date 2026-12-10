@@ -79,7 +79,12 @@ def create_image_editor(name: str, settings: Settings) -> ImageEditor | None:
         from .xai import XAIImageEditor
 
         return XAIImageEditor(api_key=settings.xai_api_key)
-    return None  # hf_space: the Wan 2.2 Space only makes videos
+    if name == "hf_space":
+        from .hf_space import HFSpaceImageEditor
+
+        # Wan only makes videos, so edits go to a Qwen-Image-Edit Space with the same token.
+        return HFSpaceImageEditor(space_id=settings.hf_edit_space_id, token=settings.hf_token)
+    return None
 
 
 def load_providers(settings: Settings) -> dict[str, ProviderEntry]:

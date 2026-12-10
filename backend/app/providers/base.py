@@ -112,7 +112,7 @@ class VideoProvider(ABC):
 
 @dataclass(frozen=True)
 class ImageEditCapabilities:
-    cost_basis: Literal["free", "usd"]
+    cost_basis: Literal["free", "gpu_quota", "usd"]
     qualities: tuple[QualityOption, ...] = ()
     min_pixels: int = 0  # smallest input the service accepts (width x height)
 
@@ -133,7 +133,8 @@ class ImageEditResult:
 
 
 class ImageEditor(ABC):
-    name: str = "base"
+    name: str = "base"  # the provider it belongs to (same as its VideoProvider)
+    label: str = "base"  # what people see in the Model menu in Edit mode; it can differ from the video model
     capabilities: ImageEditCapabilities
 
     @abstractmethod

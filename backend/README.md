@@ -17,7 +17,7 @@ backend/
 │   └── providers/       swappable AI services
 │       ├── base.py      VideoProvider and ImageEditor interfaces, capabilities, error types
 │       ├── mock.py      fake AI for UI work (free)
-│       ├── hf_space.py  Wan 2.2 Space via gradio_client (free quota)
+│       ├── hf_space.py  Wan 2.2 (videos) and Qwen-Image-Edit (edits) Spaces via gradio_client (free quota)
 │       └── xai.py       Grok Imagine via xAI's paid API (videos and image edits)
 ├── scripts/
 │   ├── generate_once.py    Phase 1 standalone test
@@ -71,10 +71,14 @@ in `.env` picks the default. To offer only some, list them: `PROVIDERS=mock,xai`
 | Provider   | Length  | Audio | Cost                          | Image edits | Needs        |
 | ---------- | ------- | ----- | ----------------------------- | ----------- | ------------ |
 | `mock`     | 1–15 s  | no    | free (sample clip)            | free (image returned unchanged) | nothing |
-| `hf_space` | 1–5 s   | no    | free, a few videos a day      | not supported | `HF_TOKEN` |
+| `hf_space` | 1–5 s   | no    | free, a few videos a day      | free (Qwen Image Edit, same quota) | `HF_TOKEN` |
 | `xai`      | 1–15 s  | yes   | $0.02/s (720p) or $0.08/s (1080p) | $0.02 (Standard) or $0.04 (Best) per image | `XAI_API_KEY` |
 
 - `mock`: put `[quota]`, `[blocked]` or `[fail]` in the prompt to simulate errors.
+- `hf_space`: videos come from Wan 2.2 (`HF_SPACE_ID`); edits from Qwen-Image-Edit-2511 on a
+  4-step "Lightning" Space (`HF_EDIT_SPACE_ID`), about 15–30 s each. Both spend the same free
+  ZeroGPU quota. Public Spaces come and go: if one breaks, point the setting at another Space
+  with the same inputs.
 - `xai`: Grok Imagine Video 1.5 (Draft = `-lite` at 720p, Best = full model at 1080p).
   Image edits use `grok-imagine-image` (Standard) or `grok-imagine-image-2.0` (Best).
   Prices from https://docs.grok.com/docs/models. The real cost of each job is recorded.

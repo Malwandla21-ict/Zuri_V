@@ -7,7 +7,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel
 
-from .providers import Capabilities, ImageEditCapabilities, ProviderEntry
+from .providers import Capabilities, ImageEditor, ProviderEntry
 
 JobStatus = Literal["queued", "running", "done", "failed"]
 JobKind = Literal["video", "image"]
@@ -100,13 +100,17 @@ class CapabilitiesOut(BaseModel):
 
 
 class ImageEditCapabilitiesOut(BaseModel):
-    cost_basis: Literal["free", "usd"]
+    label: str  # the editing model's name, which can differ from the provider's video model
+    cost_basis: Literal["free", "gpu_quota", "usd"]
     qualities: list[QualityOut]
     min_pixels: int  # smallest input image the service accepts (width x height)
 
     @classmethod
-    def from_capabilities(cls, caps: ImageEditCapabilities) -> "ImageEditCapabilitiesOut":
-        return cls(cost_basis=caps.cost_basis, qualities=_qualities_out(caps.qualities), min_pixels=caps.min_pixels)
+    def from_editor(cls, editor: ImageEditor) -> "ImageEditCapabilitiesOut":
+        caps = editor.capabilities
+        return cls(
+            label=editor.label, cost_basis=caps.cost_basis, qualities=_qualities_out(caps.qualities), min_pixels=caps.min_pixels
+        )
 
 
 class ProviderOut(BaseModel):
@@ -122,7 +126,7 @@ class ProviderOut(BaseModel):
             id=entry.name,
             label=entry.video.label,
             capabilities=CapabilitiesOut.from_capabilities(entry.video.capabilities),
-            image_edit=ImageEditCapabilitiesOut.from_capabilities(entry.editor.capabilities) if entry.editor else None,
+            image_edit=ImageEditCapabilitiesOut.from_editor(entry.editor) if entry.editor else None,
         )
 
 

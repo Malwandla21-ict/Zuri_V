@@ -21,6 +21,7 @@ import {
   type Job,
   type Provider,
 } from './lib/api'
+import { modelLabel } from './lib/models'
 import { card, cardHeading, dangerSecondaryButton } from './lib/ui'
 
 const MAX_PROMPT_LENGTH = 500
@@ -330,7 +331,7 @@ export default function App() {
 
   return (
     <>
-      <Header modelLabel={activeProvider?.label ?? null} offline={offline} />
+      <Header modelLabel={activeProvider ? modelLabel(activeProvider, activeMode) : null} offline={offline} />
 
       <main className="mx-auto w-full max-w-6xl px-4 pt-4 pb-8 md:px-6 lg:pt-8 lg:pb-16">
         <div className="mx-auto flex w-full max-w-2xl flex-col gap-4 lg:max-w-none lg:gap-6">

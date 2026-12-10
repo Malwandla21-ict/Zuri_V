@@ -30,6 +30,7 @@ class Settings:
     providers: list[str]  # PROVIDERS: the ones to offer; empty = every one that's set up
     hf_token: str | None
     hf_space_id: str
+    hf_edit_space_id: str
     xai_api_key: str | None
     cors_origins: list[str]
     cors_origin_regex: str | None
@@ -60,6 +61,7 @@ def load_settings() -> Settings:
         providers=[name.lower() for name in _csv(os.getenv("PROVIDERS", ""))],
         hf_token=os.getenv("HF_TOKEN") or None,
         hf_space_id=os.getenv("HF_SPACE_ID") or "zerogpu-aoti/wan2-2-fp8da-aoti-faster",
+        hf_edit_space_id=os.getenv("HF_EDIT_SPACE_ID") or "LPX55/Qwen-Image-Edit-2511-Turbo-Lightning",
         xai_api_key=os.getenv("XAI_API_KEY") or None,
         cors_origins=_csv(os.getenv("CORS_ORIGINS", "http://localhost:5173")),
         cors_origin_regex=os.getenv("CORS_ORIGIN_REGEX") or None,

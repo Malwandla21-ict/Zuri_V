@@ -43,7 +43,7 @@ and the result is saved in `data/edits/`.
 | `config.py` | Reads settings from `.env` / environment variables |
 | `providers/base.py` | The interface every AI service follows, plus the error types |
 | `providers/mock.py` | Fake AI: free, returns a sample clip. Use it for UI work |
-| `providers/hf_space.py` | Wan 2.2 on a free Hugging Face Space (free, but only a few videos a day) |
+| `providers/hf_space.py` | Free Hugging Face Spaces: Wan 2.2 for videos, Qwen-Image-Edit for edits (a few a day) |
 | `providers/xai.py` | Grok Imagine (paid): videos and image edits |
 
 **Frontend** (`frontend/src/`)
@@ -99,6 +99,12 @@ When a new column is added, `db.py` adds it to older databases automatically (`A
 **Image edits reuse the job system.**
 Instead of building a second system, an edit is just a job with `kind = "image"`. It gets the
 same queue, polling, history and error handling for free.
+
+**Free edits use a different model than free videos.** Wan only makes videos, so the `hf_space`
+provider edits with Qwen-Image-Edit (same company, same `HF_TOKEN`, same daily quota). An editor
+has its own `label`, so the Model menu says "Qwen Image Edit" in Edit mode and "Wan 2.2" in
+Animate mode. It runs on a fast 4-step Space because the official one asks for more GPU time
+per edit than a free account gets.
 
 **xAI edits ask for the image inside the answer** (`response_format: "b64_json"`), so there's no
 second download and no temporary link that could expire first.
