@@ -60,7 +60,8 @@ and the result is saved in `data/edits/`.
 | `components/ModelPicker.tsx` | The Model menu: which AI makes the video or edit |
 | `components/UsageNote.tsx` | The "what's left" line under the menu, and its "not enough left" warning |
 | `components/SettingsPanel.tsx` | Length, quality, seed and cost, built from the provider's capabilities |
-| `components/HistoryGrid.tsx` | The History card |
+| `components/HistoryGrid.tsx` | The History card: filters, search, select and delete, load more |
+| `components/JobManage.tsx` | The Result card's tools: star, rename, use again, delete |
 | `lib/estimate.ts` | How much free GPU time a Wan video or Qwen edit will use |
 | `index.css` | Design tokens (colours, radii, fonts) for Tailwind |
 
@@ -110,6 +111,11 @@ provider edits with Qwen-Image-Edit (same company, same `HF_TOKEN`, same daily q
 has its own `label`, so the Model menu says "Qwen Image Edit" in Edit mode and "Wan 2.2" in
 Animate mode. It runs on a fast 4-step Space because the official one asks for more GPU time
 per edit than a free account gets.
+
+**Deleting hides the row and removes the files.** The database row stays (with `deleted_at`), so
+money already spent still counts in the spending totals; the photo and result files are gone.
+Jobs still running can't be deleted, because the runner would write their files afterwards.
+History loads 24 at a time; **Load more** asks for the jobs older than the last one shown.
 
 **"What's left" comes from the source when it can.** The free GPU time is read live from your
 Hugging Face account (`get_zero_gpu_quota`). xAI spending is added up from the app's own job
@@ -171,5 +177,5 @@ second download and no temporary link that could expire first.
 
 ## 8. Tests in one line
 
-The 85 backend tests (`backend/tests/`) run the API on the mock and fake everything outside:
+The 98 backend tests (`backend/tests/`) run the API on the mock and fake everything outside:
 the xAI server, the Hugging Face Spaces and the usage checks. Nothing is spent; they take a second.

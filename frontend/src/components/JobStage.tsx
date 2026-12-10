@@ -4,6 +4,7 @@ import { formatBytes, formatClock } from '../lib/format'
 import { card, cardHeading, primaryButton, secondaryButton } from '../lib/ui'
 import { FieldError } from './FieldError'
 import { AlertCircleIcon, DownloadIcon, GhostMark, Spinner, WifiOffIcon } from './icons'
+import { JobManage, type ManageActions } from './JobManage'
 import type { Mode } from './ModeSwitch'
 
 interface Props {
@@ -21,6 +22,8 @@ interface Props {
   onReuseSeed: (job: Job) => void
   /** Use an edited image as the photo for a new video. */
   onAnimate: (job: Job) => Promise<void>
+  /** Star, rename, use again and delete, for finished jobs. */
+  manage: ManageActions
 }
 
 const WAIT_HINTS: Record<string, string> = {
@@ -59,6 +62,7 @@ function StageContent({
   mode,
   onReuseSeed,
   onAnimate,
+  manage,
 }: Omit<Props, 'ref'>) {
   const jobProvider = job ? providers.find((p) => p.id === job.provider) : undefined
   if (submitting) {
@@ -86,26 +90,32 @@ function StageContent({
   }
   if (job.status === 'done' && job.kind === 'image') {
     return (
-      <ImageResult
-        job={job}
-        qualityLabel={
-          jobProvider?.image_edit?.qualities.find((q) => q.id === job.quality)?.label.split(' · ')[0] ?? job.quality
-        }
-        onAnimate={onAnimate}
-      />
+      <>
+        <ImageResult
+          job={job}
+          qualityLabel={
+            jobProvider?.image_edit?.qualities.find((q) => q.id === job.quality)?.label.split(' · ')[0] ?? job.quality
+          }
+          onAnimate={onAnimate}
+        />
+        <JobManage key={job.id} job={job} {...manage} />
+      </>
     )
   }
   if (job.status === 'done') {
     // A provider that's no longer on offer: play the video, but no seed reuse.
     const caps = jobProvider?.capabilities
     return (
-      <Result
-        job={job}
-        qualityLabel={caps?.qualities.find((q) => q.id === job.quality)?.label ?? job.quality}
-        hasAudio={!!caps?.has_audio}
-        canReuseSeed={!!caps?.supports_seed}
-        onReuseSeed={() => onReuseSeed(job)}
-      />
+      <>
+        <Result
+          job={job}
+          qualityLabel={caps?.qualities.find((q) => q.id === job.quality)?.label ?? job.quality}
+          hasAudio={!!caps?.has_audio}
+          canReuseSeed={!!caps?.supports_seed}
+          onReuseSeed={() => onReuseSeed(job)}
+        />
+        <JobManage key={job.id} job={job} {...manage} />
+      </>
     )
   }
   if (job.status === 'failed') {
@@ -120,6 +130,7 @@ function StageContent({
           {job.error_message && <p className="text-sm leading-[1.45] text-danger-ink">{job.error_message}</p>}
         </div>
         <SourceRow job={job} />
+        <JobManage key={job.id} job={job} {...manage} />
       </>
     )
   }
@@ -249,6 +260,7 @@ function Result({
       </div>
       <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between lg:gap-6">
         <div className="flex min-w-0 flex-col gap-1">
+          {job.title && <p className="text-base font-semibold leading-[1.45]">{job.title}</p>}
           <p className="text-base leading-[1.45]">{job.prompt}</p>
           <p className="text-sm text-muted tabular-nums">{details.join(' · ')}</p>
         </div>
@@ -311,6 +323,7 @@ function ImageResult({
             className="size-12 shrink-0 rounded-lg bg-sunken object-cover"
           />
           <div className="flex min-w-0 flex-col gap-1">
+            {job.title && <p className="text-base font-semibold leading-[1.45]">{job.title}</p>}
             <p className="text-base leading-[1.45]">{job.prompt}</p>
             {details.length > 0 && <p className="text-sm text-muted tabular-nums">{details.join(' · ')}</p>}
           </div>

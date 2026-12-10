@@ -11,7 +11,7 @@ import uuid
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import BackgroundTasks, FastAPI, File, Form, HTTPException, Query, Request, UploadFile, status
+from fastapi import BackgroundTasks, FastAPI, File, Form, HTTPException, Query, Request, Response, UploadFile, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 
@@ -19,7 +19,19 @@ from . import db, usage
 from .config import settings
 from .jobs import run_edit_job, run_job
 from .providers import MAX_SEED, Capabilities, ImageEditCapabilities, ProviderEntry, load_providers
-from .schemas import GpuQuotaOut, Health, JobCreated, JobOut, ProviderOut, ProviderUsageOut, SpendingOut, UsageOut
+from .schemas import (
+    DeletedJobs,
+    DeleteJobs,
+    GpuQuotaOut,
+    Health,
+    JobCreated,
+    JobOut,
+    JobUpdate,
+    ProviderOut,
+    ProviderUsageOut,
+    SpendingOut,
+    UsageOut,
+)
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 log = logging.getLogger("zuri")
@@ -64,7 +76,7 @@ app.add_middleware(
     allow_origins=settings.cors_origins,
     # Optional pattern, e.g. for Vercel preview URLs that change on every deploy.
     allow_origin_regex=settings.cors_origin_regex,
-    allow_methods=["GET", "POST"],
+    allow_methods=["GET", "POST", "PATCH", "DELETE"],
     allow_headers=["*"],
 )
 
@@ -211,16 +223,81 @@ async def create_edit(
 
 
 @app.get("/api/jobs", response_model=list[JobOut], tags=["jobs"])
-def list_jobs(limit: int = Query(50, ge=1, le=200)) -> list[JobOut]:
-    return [JobOut.from_row(row) for row in db.list_jobs(limit)]
+def list_jobs(
+    limit: int = Query(50, ge=1, le=200),
+    kind: str | None = Query(None, pattern="^(video|image)$", description="Only videos or only image edits."),
+    starred: bool | None = Query(None, description="Only starred (true) or unstarred (false) jobs."),
+    q: str | None = Query(None, max_length=100, description="Search the prompts and titles."),
+    before: str | None = Query(None, description="created_at of the last job you have: returns the next page."),
+) -> list[JobOut]:
+    """History, newest first. Deleted jobs are left out."""
+    search = q.strip() if q else None
+    rows = db.list_jobs(limit, kind=kind, starred=starred, search=search or None, before=before)
+    return [JobOut.from_row(row) for row in rows]
 
 
 @app.get("/api/jobs/{job_id}", response_model=JobOut, tags=["jobs"])
 def get_job(job_id: str) -> JobOut:
+    return JobOut.from_row(_visible_job(job_id))
+
+
+@app.patch("/api/jobs/{job_id}", response_model=JobOut, tags=["history"])
+def update_job(job_id: str, changes: JobUpdate) -> JobOut:
+    """Rename or star a job. Send only the fields that change."""
+    _visible_job(job_id)
+    fields = {}
+    if "title" in changes.model_fields_set:
+        fields["title"] = (changes.title or "").strip() or None
+    if changes.starred is not None:
+        fields["starred"] = 1 if changes.starred else 0
+    if fields:
+        db.update_job(job_id, **fields)
+    return JobOut.from_row(db.get_job(job_id))
+
+
+@app.delete("/api/jobs/{job_id}", status_code=status.HTTP_204_NO_CONTENT, tags=["history"])
+def delete_job(job_id: str) -> Response:
+    """Delete a job and its files. Jobs still queued or running can't be deleted yet."""
+    row = _visible_job(job_id)
+    if row["status"] in ("queued", "running"):
+        raise HTTPException(status.HTTP_409_CONFLICT, "This job is still running. Delete it once it has finished.")
+    _delete(row)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@app.post("/api/jobs/delete", response_model=DeletedJobs, tags=["history"])
+def delete_jobs(request: DeleteJobs) -> DeletedJobs:
+    """Delete several jobs at once. Unfinished or unknown ones are skipped, not an error."""
+    deleted, skipped = [], []
+    for job_id in dict.fromkeys(request.ids):  # each id once, in order
+        row = db.get_job(job_id)
+        if row is None or row["deleted_at"] or row["status"] in ("queued", "running"):
+            skipped.append(job_id)
+            continue
+        _delete(row)
+        deleted.append(job_id)
+    return DeletedJobs(deleted=deleted, skipped=skipped)
+
+
+def _visible_job(job_id: str) -> dict:
     row = db.get_job(job_id)
-    if row is None:
+    if row is None or row["deleted_at"]:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Job not found.")
-    return JobOut.from_row(row)
+    return row
+
+
+def _delete(row: dict) -> None:
+    """Remove a job's files and hide it. The row stays, so spending totals don't change."""
+    files = [
+        settings.uploads_dir / row["image_filename"],
+        settings.videos_dir / row["video_filename"] if row["video_filename"] else None,
+        settings.edits_dir / row["edited_filename"] if row["edited_filename"] else None,
+    ]
+    for path in files:
+        if path is not None:
+            path.unlink(missing_ok=True)
+    db.mark_deleted(row["id"])
+    log.info("Job %s deleted", row["id"])
 
 
 def _pick_provider(request: Request, name: str | None) -> ProviderEntry:

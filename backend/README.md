@@ -35,7 +35,10 @@ backend/
 | POST   | `/api/jobs`       | multipart `image`, `prompt`, optional `provider`, `duration_seconds`, `seed`, `quality` → `202 {job_id}` |
 | POST   | `/api/edits`      | multipart `image`, `prompt`, optional `provider`, `quality` → `202 {job_id}` (an image-edit job) |
 | GET    | `/api/jobs/{id}`  | status `queued`/`running`/`done`/`failed`, `kind` (`video`/`image`), progress, cost, error, URLs |
-| GET    | `/api/jobs`       | history, newest first (`?limit=50`)                    |
+| GET    | `/api/jobs`       | history, newest first: `?limit=50`, `kind=video\|image`, `starred=true`, `q=search`, `before=<created_at>` for the next page |
+| PATCH  | `/api/jobs/{id}`  | JSON `{title, starred}` (send only what changes; a blank title removes it) |
+| DELETE | `/api/jobs/{id}`  | delete a finished job and its files → `204` (`409` while it's still running) |
+| POST   | `/api/jobs/delete`| JSON `{ids: [...]}` → `{deleted, skipped}` (unfinished or unknown ids are skipped) |
 | GET    | `/api/usage`      | per provider: free GPU quota left (`hf_space`), spending today/this month and credit left (`xai`) |
 | GET    | `/api/health`     | `{status, provider, providers: [{id, label, capabilities, image_edit}]}` |
 | GET    | `/media/videos/…` | generated videos (static files)                        |
@@ -47,6 +50,9 @@ in its Model menu. Each one's `capabilities` says what it supports (length range
 quality options, how it's charged), and `POST /api/jobs` checks a request against the provider
 it names (or the default). `image_edit` does the same for image editing, or is `null` when that
 provider can't edit images.
+
+Deleting removes a job's files and hides it, but keeps its database row, so spending totals in
+`/api/usage` stay correct.
 
 Failed jobs carry an `error_code` (`quota_exceeded`, `content_blocked`, `provider_error`,
 `internal_error`) and a user-friendly `error_message`.

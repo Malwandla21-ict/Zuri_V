@@ -5,7 +5,7 @@ document the API automatically on the /docs page.
 
 from typing import Any, Literal
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from .providers import Capabilities, ImageEditor, ProviderEntry
 
@@ -18,6 +18,8 @@ class JobOut(BaseModel):
     status: JobStatus
     kind: JobKind  # "image" = an image edit
     prompt: str
+    title: str | None = None  # a name the user gave it in History
+    starred: bool = False
     provider: str
     duration_seconds: float
     seed: int | None = None
@@ -40,6 +42,8 @@ class JobOut(BaseModel):
             status=row["status"],
             kind=row["kind"],
             prompt=row["prompt"],
+            title=row["title"],
+            starred=bool(row["starred"]),
             provider=row["provider"],
             duration_seconds=row["duration_seconds"],
             seed=row["seed"],
@@ -54,6 +58,22 @@ class JobOut(BaseModel):
             created_at=row["created_at"],
             updated_at=row["updated_at"],
         )
+
+
+class JobUpdate(BaseModel):
+    """PATCH /api/jobs/{id}: send only what changes. A blank title removes it."""
+
+    title: str | None = Field(None, max_length=100)
+    starred: bool | None = None
+
+
+class DeleteJobs(BaseModel):
+    ids: list[str] = Field(..., min_length=1, max_length=200)
+
+
+class DeletedJobs(BaseModel):
+    deleted: list[str]
+    skipped: list[str]  # still queued or running, or not found
 
 
 class JobCreated(BaseModel):

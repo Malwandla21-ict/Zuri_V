@@ -48,6 +48,10 @@ ADDED_COLUMNS = {
     "cost_usd": "REAL",
     "kind": "TEXT NOT NULL DEFAULT 'video'",
     "edited_filename": "TEXT",
+    "title": "TEXT",  # optional name the user gives a job in History
+    "starred": "INTEGER NOT NULL DEFAULT 0",  # 1 = starred
+    # When the user deleted it. The row stays (without its files) so spending totals stay right.
+    "deleted_at": "TEXT",
 }
 
 
@@ -111,7 +115,8 @@ def create_job(
 def update_job(job_id: str, **fields: Any) -> None:
     # Only allow known columns, so a typo can't turn into bad SQL.
     allowed = {
-        "status", "video_filename", "edited_filename", "error_code", "error_message", "seed", "progress", "cost_usd"
+        "status", "video_filename", "edited_filename", "error_code", "error_message", "seed", "progress", "cost_usd",
+        "title", "starred", "deleted_at",
     }
     unknown = set(fields) - allowed
     if unknown:
@@ -128,7 +133,35 @@ def get_job(job_id: str) -> dict[str, Any] | None:
     return dict(row) if row else None
 
 
-def list_jobs(limit: int = 50) -> list[dict[str, Any]]:
+def list_jobs(
+    limit: int = 50,
+    kind: str | None = None,
+    starred: bool | None = None,
+    search: str | None = None,
+    before: str | None = None,
+) -> list[dict[str, Any]]:
+    """History, newest first, without deleted jobs. `before` (a created_at) fetches the next page."""
+    where = ["deleted_at IS NULL"]
+    params: list[Any] = []
+    if kind:
+        where.append("kind = ?")
+        params.append(kind)
+    if starred is not None:
+        where.append("starred = ?")
+        params.append(1 if starred else 0)
+    if search:
+        # Match the prompt or the title, ignoring case. Escape LIKE's wildcards so "50%" finds "50%".
+        pattern = "%" + search.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
+        where.append("(prompt LIKE ? ESCAPE '\\' OR COALESCE(title, '') LIKE ? ESCAPE '\\')")
+        params += [pattern, pattern]
+    if before:
+        where.append("created_at < ?")
+        params.append(before)
+    sql = f"SELECT * FROM jobs WHERE {' AND '.join(where)} ORDER BY created_at DESC LIMIT ?"
     with connect() as conn:
-        rows = conn.execute("SELECT * FROM jobs ORDER BY created_at DESC LIMIT ?", (limit,)).fetchall()
+        rows = conn.execute(sql, (*params, limit)).fetchall()
     return [dict(row) for row in rows]
+
+
+def mark_deleted(job_id: str) -> None:
+    update_job(job_id, deleted_at=_now())

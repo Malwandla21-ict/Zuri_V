@@ -14,12 +14,18 @@ import {
   ApiError,
   createEdit,
   createJob,
+  deleteJob,
+  deleteJobs,
   fetchResultFile,
+  fetchSourceFile,
   getHealth,
   getUsage,
+  HISTORY_PAGE_SIZE,
   listJobs,
+  updateJob,
   type Capabilities,
   type Health,
+  type HistoryFilter,
   type Job,
   type Provider,
   type ProviderUsage,
@@ -117,6 +123,13 @@ export default function App() {
   // Quota, spending and credit left per provider, refreshed after every job.
   const [usage, setUsage] = useState<ProviderUsage[]>([])
   const [historyLoading, setHistoryLoading] = useState(true)
+  const [historyFilter, setHistoryFilter] = useState<HistoryFilter>({ view: 'all', search: '' })
+  const [historyHasMore, setHistoryHasMore] = useState(false)
+  const [loadingMore, setLoadingMore] = useState(false)
+  // loadHistory reads the filter from here, so it stays the same function for the polling hook.
+  const historyFilterRef = useRef(historyFilter)
+  // Only the newest history request may fill the list (an old, slower answer must not win).
+  const historyRequest = useRef(0)
 
   // The job in the result card: the one we're polling, or one picked from history.
   const [activeJobId, setActiveJobId] = useState<string | null>(null)
@@ -125,17 +138,46 @@ export default function App() {
   const resultRef = useRef<HTMLElement>(null)
   const defaultsApplied = useRef(false)
 
-  const loadHistory = useCallback(
-    () =>
-      listJobs()
-        .then((jobs) => {
-          setHistory(jobs)
-          setOffline(false)
-        })
-        .catch(() => setOffline(true))
-        .finally(() => setHistoryLoading(false)),
-    [],
+  const loadHistory = useCallback(() => {
+    const request = ++historyRequest.current
+    return listJobs(historyFilterRef.current)
+      .then((jobs) => {
+        if (request !== historyRequest.current) return
+        setHistory(jobs)
+        setHistoryHasMore(jobs.length === HISTORY_PAGE_SIZE)
+        setOffline(false)
+      })
+      .catch(() => setOffline(true))
+      .finally(() => {
+        if (request === historyRequest.current) setHistoryLoading(false)
+      })
+  }, [])
+
+  const changeHistoryFilter = useCallback(
+    (filter: HistoryFilter) => {
+      historyFilterRef.current = filter
+      setHistoryFilter(filter)
+      setHistoryLoading(true)
+      loadHistory()
+    },
+    [loadHistory],
   )
+
+  /** "Load more": the next page, after the oldest job shown. */
+  function loadMoreHistory() {
+    const last = history[history.length - 1]
+    if (!last) return
+    const request = historyRequest.current
+    setLoadingMore(true)
+    listJobs(historyFilterRef.current, last.created_at)
+      .then((jobs) => {
+        if (request !== historyRequest.current) return // the filter changed meanwhile
+        setHistory((current) => [...current, ...jobs.filter((job) => !current.some((c) => c.id === job.id))])
+        setHistoryHasMore(jobs.length === HISTORY_PAGE_SIZE)
+      })
+      .catch(() => setOffline(true))
+      .finally(() => setLoadingMore(false))
+  }
 
   const loadHealth = useCallback(
     () =>
@@ -207,8 +249,11 @@ export default function App() {
     activeJobId !== null && (polledJob === null || polledJob.status === 'queued' || polledJob.status === 'running')
   const generating = submitting || jobInFlight
 
-  // Show live progress for the active job in history too.
-  const historyView = polledJob ? history.map((job) => (job.id === polledJob.id ? polledJob : job)) : history
+  // Show live progress for the active job in history too (once it's finished, the history has the latest).
+  const historyView =
+    polledJob && (polledJob.status === 'queued' || polledJob.status === 'running')
+      ? history.map((job) => (job.id === polledJob.id ? polledJob : job))
+      : history
 
   /** Bring the result into view: on phones it sits below the form. */
   function revealResult() {
@@ -326,6 +371,58 @@ export default function App() {
     setPickedJob(job.id === activeJobId ? null : job)
     if (isDesktop()) window.scrollTo({ top: 0, behavior: scrollBehavior() })
     else revealResult()
+  }
+
+  /** "Use again" / "Try again": put a job's photo, prompt, model and settings back into the form. */
+  async function handleUseAgain(job: Job) {
+    const file = await fetchSourceFile(job)
+    const forMode: Mode = job.kind === 'image' ? 'edit' : 'video'
+    const provider = pickProvider(health, forMode, job.provider)
+
+    setImage(file)
+    setMode(forMode)
+    setPrompts((current) => ({ ...current, [forMode]: job.prompt }))
+    setFormError(null)
+    if (provider) {
+      const next = { ...models, [forMode]: provider.id }
+      setModels(next)
+      localStorage.setItem(MODELS_KEY, JSON.stringify(next))
+      if (forMode === 'video') {
+        const caps = provider.capabilities
+        setDuration(fitDuration(job.duration_seconds, caps))
+        setQuality(caps.qualities.some((q) => q.id === job.quality) ? job.quality : (caps.qualities[0]?.id ?? null))
+        setSeed('') // a new take; "Reuse seed" is there for an exact repeat
+      } else {
+        const qualities = provider.image_edit?.qualities ?? []
+        setEditQuality(qualities.some((q) => q.id === job.quality) ? job.quality : (qualities[0]?.id ?? null))
+      }
+    }
+    window.scrollTo({ top: 0, behavior: scrollBehavior() })
+  }
+
+  /** Rename or star: update the job everywhere it's shown. */
+  async function handleUpdateJob(job: Job, changes: { title?: string | null; starred?: boolean }) {
+    const updated = await updateJob(job.id, changes)
+    setHistory((current) => current.map((j) => (j.id === updated.id ? updated : j)))
+    if (stageJob?.id === updated.id) setPickedJob(updated)
+  }
+
+  /** Take deleted jobs off the page, including the result card if it showed one. */
+  function forgetJobs(ids: string[]) {
+    setHistory((current) => current.filter((j) => !ids.includes(j.id)))
+    if (stageJob && ids.includes(stageJob.id)) setPickedJob(null)
+    if (activeJobId && ids.includes(activeJobId)) setActiveJobId(null)
+  }
+
+  async function handleDeleteJob(job: Job) {
+    await deleteJob(job.id)
+    forgetJobs([job.id])
+  }
+
+  async function handleDeleteJobs(ids: string[]) {
+    const result = await deleteJobs(ids)
+    forgetJobs(result.deleted)
+    return result
   }
 
   /** "Reuse seed": switch to the model that made the video and fill in its seed. */
@@ -507,6 +604,7 @@ export default function App() {
               mode={activeMode}
               onReuseSeed={handleReuseSeed}
               onAnimate={handleAnimate}
+              manage={{ onUpdate: handleUpdateJob, onDelete: handleDeleteJob, onUseAgain: handleUseAgain }}
             />
           </div>
 
@@ -515,6 +613,12 @@ export default function App() {
             selectedId={stageJob?.id ?? null}
             loading={historyLoading}
             offline={offline}
+            filter={historyFilter}
+            onFilterChange={changeHistoryFilter}
+            hasMore={historyHasMore}
+            loadingMore={loadingMore}
+            onLoadMore={loadMoreHistory}
+            onDeleteMany={handleDeleteJobs}
             onSelect={handlePick}
             onRefresh={() => {
               setHistoryLoading(true)

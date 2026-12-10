@@ -19,6 +19,9 @@ export interface Job {
   status: JobStatus
   kind: JobKind
   prompt: string
+  /** A name the user gave it in History, or null. */
+  title: string | null
+  starred: boolean
   provider: string
   duration_seconds: number
   seed: number | null
@@ -119,6 +122,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   if (!response.ok) {
     throw new ApiError(await readErrorMessage(response), response.status)
   }
+  if (response.status === 204) return undefined as T // e.g. DELETE: no body
   return (await response.json()) as T
 }
 
@@ -185,8 +189,53 @@ export function getJob(id: string): Promise<Job> {
   return request<Job>(`/api/jobs/${encodeURIComponent(id)}`)
 }
 
-export function listJobs(limit = 24): Promise<Job[]> {
-  return request<Job[]>(`/api/jobs?limit=${limit}`)
+/** Which jobs the History card shows. */
+export interface HistoryFilter {
+  view: 'all' | 'video' | 'image' | 'starred'
+  search: string
+}
+
+export const HISTORY_PAGE_SIZE = 24
+
+/** One page of history, newest first. Pass the last job's created_at as `before` for the next page. */
+export function listJobs(filter?: HistoryFilter, before?: string): Promise<Job[]> {
+  const params = new URLSearchParams({ limit: String(HISTORY_PAGE_SIZE) })
+  if (filter?.view === 'video' || filter?.view === 'image') params.set('kind', filter.view)
+  if (filter?.view === 'starred') params.set('starred', 'true')
+  if (filter?.search.trim()) params.set('q', filter.search.trim())
+  if (before) params.set('before', before)
+  return request<Job[]>(`/api/jobs?${params}`)
+}
+
+/** Rename (a blank title removes it) or star a job. Send only what changes. */
+export function updateJob(id: string, changes: { title?: string | null; starred?: boolean }): Promise<Job> {
+  return request<Job>(`/api/jobs/${encodeURIComponent(id)}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(changes),
+  })
+}
+
+/** Delete a finished job and its files. */
+export function deleteJob(id: string): Promise<void> {
+  return request<void>(`/api/jobs/${encodeURIComponent(id)}`, { method: 'DELETE' })
+}
+
+/** Delete several finished jobs. Unfinished ones come back in `skipped`. */
+export function deleteJobs(ids: string[]): Promise<{ deleted: string[]; skipped: string[] }> {
+  return request('/api/jobs/delete', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ ids }),
+  })
+}
+
+/** Fetch a job's original photo as a File, e.g. to use it again. */
+export async function fetchSourceFile(job: Job): Promise<File> {
+  const response = await fetch(mediaUrl(job.image_url)).catch(() => null)
+  if (!response?.ok) throw new ApiError("Couldn't load the original photo. Please try again.", response?.status ?? 0)
+  const blob = await response.blob()
+  return new File([blob], `zuri-${job.id.slice(0, 8)}${extensionOf(job.image_url)}`, { type: blob.type })
 }
 
 /** The finished file of a job: the video, or the edited image. */

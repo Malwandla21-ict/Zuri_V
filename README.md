@@ -27,7 +27,9 @@ New to the code? Start with the short [developer guide](docs/DEVELOPER_GUIDE.pdf
 - **See what's left:** under the model, the free Hugging Face GPU time left today (and when it
   resets), or xAI spending today and this month plus the credit left. It refreshes after every
   job and warns before one that probably won't fit.
-- **History** of every video and edit, kept in SQLite.
+- **History you can manage:** every video and edit, kept in SQLite. Filter (videos, images,
+  starred), search prompts and names, load more, star, rename, delete one or several at once,
+  and **Use again** to put a job's photo, prompt, model and settings back in the form.
 - **Clear errors** for the things that really go wrong: out of quota or credit, blocked by the
   content filter, image too small or too large, service unreachable.
 - **Works on a phone** on the same Wi-Fi, with the API keys staying on the PC.
@@ -203,7 +205,7 @@ no login, so any visitor could spend the xAI credit.
 - [x] Phase 4: deployment setup (Dockerfile, deploy script, guide). Ready, intentionally not deployed.
 - [x] Phase 5: portfolio polish (README, diagrams, demo)
 - [x] Extras: xAI provider with sound, phone access, UI redesign, image editing, model switching,
-  free Qwen image edits, quota and credit tracking
+  free Qwen image edits, quota and credit tracking, history management
 
 ## Limits
 
