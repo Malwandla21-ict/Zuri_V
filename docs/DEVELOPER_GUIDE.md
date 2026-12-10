@@ -6,18 +6,20 @@ only when you want to change that part.
 
 ## 1. The app in one paragraph
 
-You upload a photo and type a prompt. The **frontend** (React, in `frontend/`) sends both to
-the **backend** (FastAPI, in `backend/`). The backend saves the photo, records a **job** in a
+You upload a photo, type a prompt and pick a model (the AI that does the work). The
+**frontend** (React, in `frontend/`) sends all three to the **backend** (FastAPI, in `backend/`). The backend saves the photo, records a **job** in a
 small database and answers straight away with a job id. A background thread then asks an
 **AI provider** to make the video (or edit the image) and saves the result to disk. Meanwhile
-the frontend asks "is job X done yet?" every 3 seconds and shows the result when it is.
+the frontend asks "is job X done yet?" every 3 seconds and shows the result when it is. Then it
+refreshes the "what's left" line: free GPU time, or money spent and credit left.
 
 ## 2. One request, start to finish
 
-1. **Form** (`App.tsx`): you pick a photo and prompt and press Generate.
-2. **API call** (`lib/api.ts` → `createJob()`): `POST /api/jobs` with the photo and settings.
-3. **Route** (`backend/app/main.py` → `create_job`): checks the prompt, settings, file type
-   and size, saves the photo to `data/uploads/`, adds a `queued` row to the database, and
+1. **Form** (`App.tsx`): you pick a photo, a prompt and a model, and press Generate.
+2. **API call** (`lib/api.ts` → `createJob()`): `POST /api/jobs` with the photo, the settings and
+   `provider` (the model's id).
+3. **Route** (`backend/app/main.py` → `create_job`): finds that provider, checks the prompt,
+   the settings against what that provider allows, the file type and size, saves the photo to `data/uploads/`, adds a `queued` row to the database, and
    answers `202 {job_id}`.
 4. **Job runner** (`jobs.py` → `run_job`): runs after the answer is sent. It marks the job
    `running` and calls `provider.generate(...)`.
@@ -25,7 +27,7 @@ the frontend asks "is job X done yet?" every 3 seconds and shows the result when
    writes the MP4 to `data/videos/`, and returns the seed and cost.
 6. **Polling** (`hooks/useJobPolling.ts`): the frontend calls `GET /api/jobs/{id}` every 3 s.
    When the status is `done` it shows the video (`JobStage.tsx`); when it's `failed` it
-   shows the error message.
+   shows the error message. Either way it then calls `GET /api/usage` to update what's left.
 
 Image edits take the same path through `POST /api/edits`, `run_edit_job` and `editor.edit(...)`,
 and the result is saved in `data/edits/`.
@@ -56,8 +58,10 @@ and the result is saved in `data/edits/`.
 | `hooks/useJobPolling.ts` | Asks for a job's status every 3 s until it finishes |
 | `components/JobStage.tsx` | The Result card: placeholder, progress, video/image, error |
 | `components/ModelPicker.tsx` | The Model menu: which AI makes the video or edit |
+| `components/UsageNote.tsx` | The "what's left" line under the menu, and its "not enough left" warning |
 | `components/SettingsPanel.tsx` | Length, quality, seed and cost, built from the provider's capabilities |
 | `components/HistoryGrid.tsx` | The History card |
+| `lib/estimate.ts` | How much free GPU time a Wan video or Qwen edit will use |
 | `index.css` | Design tokens (colours, radii, fonts) for Tailwind |
 
 **Other:** `design/` holds the approved UI spec and mockups, `docs/` the deploy guide,
@@ -107,6 +111,12 @@ has its own `label`, so the Model menu says "Qwen Image Edit" in Edit mode and "
 Animate mode. It runs on a fast 4-step Space because the official one asks for more GPU time
 per edit than a free account gets.
 
+**"What's left" comes from the source when it can.** The free GPU time is read live from your
+Hugging Face account (`get_zero_gpu_quota`). xAI spending is added up from the app's own job
+history, because every job already records its real cost. The xAI credit left needs a separate
+management key, so it's optional. A check that fails becomes a short note, never a broken page.
+The warning before a job is an estimate: the app still lets you try.
+
 **xAI edits ask for the image inside the answer** (`response_format: "b64_json"`), so there's no
 second download and no temporary link that could expire first.
 
@@ -123,6 +133,8 @@ second download and no temporary link that could expire first.
 - **Phone access goes through the Vite proxy** (`vite.config.ts`). The phone talks only to the
   frontend dev server, which forwards `/api` and `/media` to the backend on your PC. The backend
   is never reachable from the network, so your keys stay on the PC.
+- **The xAI management key is more powerful than the API key** (it can top up credit). Keep it in
+  `.env` only. The app only uses it to read the balance.
 - **Never offer xai on a public site** (no `XAI_API_KEY` there; set `PROVIDERS=hf_space`). The app
   has no login, so any visitor could pick Grok and spend your credit. That's one reason the app
   is deliberately not deployed.
@@ -155,9 +167,9 @@ second download and no temporary link that could expire first.
 | **Proxy** | The dev server passing requests on to the backend, so the browser only ever talks to one address |
 | **`202 Accepted`** | The HTTP status meaning "got it, working on it in the background" |
 | **Mock** | A fake stand-in used for development and tests |
+| **Management key** | A second xAI key for account tasks like reading the credit; not used to generate |
 
 ## 8. Tests in one line
 
-The backend tests (`backend/tests/`) run the whole API on the mock provider and test the xAI code
-against a **fake xAI server** (`httpx.MockTransport`). No network, no keys, no money spent, and
-they finish in about a second.
+The 85 backend tests (`backend/tests/`) run the API on the mock and fake everything outside:
+the xAI server, the Hugging Face Spaces and the usage checks. Nothing is spent; they take a second.
