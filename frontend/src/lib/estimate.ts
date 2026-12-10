@@ -6,6 +6,9 @@
  * before the job starts, so it's what actually limits how many videos you get.
  */
 
+/** GPU time one Qwen image edit uses on the free Space (measured: about 15–20 s). */
+export const EDIT_GPU_SECONDS = 20
+
 const MAX_DIM = 832
 const MIN_DIM = 480
 const SQUARE_DIM = 640

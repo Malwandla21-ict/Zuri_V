@@ -24,6 +24,9 @@ New to the code? Start with the short [developer guide](docs/DEVELOPER_GUIDE.pdf
   the page polls for progress, so a slow generation never times out a request.
 - **Honest costs:** every quality shows its price ($/second for video, $/image for edits) and
   each finished job records what it actually cost.
+- **See what's left:** under the model, the free Hugging Face GPU time left today (and when it
+  resets), or xAI spending today and this month plus the credit left. It refreshes after every
+  job and warns before one that probably won't fit.
 - **History** of every video and edit, kept in SQLite.
 - **Clear errors** for the things that really go wrong: out of quota or credit, blocked by the
   content filter, image too small or too large, service unreachable.
@@ -199,7 +202,8 @@ no login, so any visitor could spend the xAI credit.
 - [x] Phase 3: frontend
 - [x] Phase 4: deployment setup (Dockerfile, deploy script, guide). Ready, intentionally not deployed.
 - [x] Phase 5: portfolio polish (README, diagrams, demo)
-- [x] Extras: xAI provider with sound, phone access, UI redesign, image editing, model switching
+- [x] Extras: xAI provider with sound, phone access, UI redesign, image editing, model switching,
+  free Qwen image edits, quota and credit tracking
 
 ## Limits
 

@@ -80,6 +80,19 @@ export interface Health {
   providers: Provider[]
 }
 
+/** What's left to spend for one provider. Mirrors ProviderUsageOut in backend/app/schemas.py */
+export interface ProviderUsage {
+  id: string
+  /** hf_space: free GPU time left today. */
+  gpu_quota: { remaining_seconds: number; total_seconds: number; resets_at: string | null } | null
+  /** Paid providers: what finished jobs cost, from the history. */
+  spending: { today_usd: number; month_usd: number } | null
+  /** xai: prepaid credit left, when XAI_MANAGEMENT_KEY is set. */
+  credit_usd: number | null
+  /** Why something couldn't be checked. */
+  note: string | null
+}
+
 /** An error with a message that is safe to show to the user. */
 export class ApiError extends Error {
   readonly status: number
@@ -123,6 +136,11 @@ async function readErrorMessage(response: Response): Promise<string> {
 
 export function getHealth(): Promise<Health> {
   return request<Health>('/api/health')
+}
+
+/** Quota, spending and credit left per provider (mock has nothing to track). */
+export function getUsage(): Promise<{ providers: ProviderUsage[] }> {
+  return request('/api/usage')
 }
 
 export interface JobSettings {

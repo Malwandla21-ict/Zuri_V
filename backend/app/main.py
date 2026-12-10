@@ -15,11 +15,11 @@ from fastapi import BackgroundTasks, FastAPI, File, Form, HTTPException, Query, 
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 
-from . import db
+from . import db, usage
 from .config import settings
 from .jobs import run_edit_job, run_job
 from .providers import MAX_SEED, Capabilities, ImageEditCapabilities, ProviderEntry, load_providers
-from .schemas import Health, JobCreated, JobOut, ProviderOut
+from .schemas import GpuQuotaOut, Health, JobCreated, JobOut, ProviderOut, ProviderUsageOut, SpendingOut, UsageOut
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 log = logging.getLogger("zuri")
@@ -86,6 +86,39 @@ def health(request: Request) -> Health:
     default = request.app.state.default_provider
     entries = sorted(request.app.state.providers.values(), key=lambda entry: entry.name != default)
     return Health(status="ok", provider=default, providers=[ProviderOut.from_entry(entry) for entry in entries])
+
+
+@app.get("/api/usage", response_model=UsageOut, tags=["meta"])
+def get_usage(request: Request) -> UsageOut:
+    """What's left to spend per provider: free GPU quota (hf_space), spending and credit (xai). Mock is free."""
+    return UsageOut(providers=[_provider_usage(name) for name in request.app.state.providers if name != "mock"])
+
+
+def _provider_usage(name: str) -> ProviderUsageOut:
+    if name == "hf_space":
+        try:
+            quota = usage.hf_gpu_quota(settings.hf_token)
+        except Exception as exc:
+            log.warning("Couldn't read the ZeroGPU quota: %s", exc)
+            return ProviderUsageOut(id=name, note="Couldn't check the free GPU quota right now.")
+        return ProviderUsageOut(
+            id=name,
+            gpu_quota=GpuQuotaOut(
+                remaining_seconds=round(quota.remaining_seconds, 1),
+                total_seconds=quota.total_seconds,
+                resets_at=quota.resets_at.isoformat() if quota.resets_at else None,
+            ),
+        )
+
+    spent = usage.spending(name)
+    result = ProviderUsageOut(id=name, spending=SpendingOut(today_usd=spent.today_usd, month_usd=spent.month_usd))
+    if name == "xai" and settings.xai_management_key and settings.xai_team_id:
+        try:
+            result.credit_usd = usage.xai_credit_usd(settings.xai_management_key, settings.xai_team_id)
+        except Exception as exc:
+            log.warning("Couldn't read the xAI credit: %s", exc)
+            result.note = "Couldn't check the xAI credit right now."
+    return result
 
 
 @app.post(

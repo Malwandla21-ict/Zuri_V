@@ -37,6 +37,7 @@ and the result is saved in `data/edits/`.
 | File | What it does |
 | --- | --- |
 | `main.py` | All HTTP routes, input checks, CORS, serving media files |
+| `usage.py` | What's left: Hugging Face GPU quota, xAI spending (from the history) and credit |
 | `jobs.py` | Runs jobs in the background, one at a time; turns crashes into `failed` jobs |
 | `db.py` | The SQLite job table: create, update, read, plus small migrations |
 | `schemas.py` | The exact JSON shapes the API returns (also shown on `/docs`) |
@@ -132,6 +133,7 @@ second download and no temporary link that could expire first.
 | --- | --- |
 | Run the app | Double-click `start-zuri.bat`, open http://localhost:5173 |
 | Switch AI | Pick it in the app's Model menu. To add one, put its key (`HF_TOKEN`, `XAI_API_KEY`) in `.env` and restart the backend. `AI_PROVIDER` sets the default |
+| See quota or credit left | It's under the Model menu. For xAI credit, add `XAI_MANAGEMENT_KEY` and `XAI_TEAM_ID` to `.env` |
 | Try the error screens | Use `mock` and put `[quota]`, `[blocked]` or `[fail]` in the prompt |
 | See the API | Open http://localhost:7860/docs while the backend runs |
 | Run backend tests | `cd backend`, then `python -m pytest` (venv active) |

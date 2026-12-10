@@ -1,6 +1,6 @@
 import type { CSSProperties } from 'react'
 import type { Capabilities, ImageEditCapabilities, QualityOption } from '../lib/api'
-import { estimateGpuSeconds, outputSize } from '../lib/estimate'
+import { EDIT_GPU_SECONDS, estimateGpuSeconds, outputSize } from '../lib/estimate'
 import { formatSeconds } from '../lib/format'
 import { ChevronIcon } from './icons'
 
@@ -230,7 +230,7 @@ function EditCostNote({ caps, price }: { caps: ImageEditCapabilities; price: num
   if (caps.cost_basis === 'gpu_quota') {
     return (
       <>
-        Reserves about <strong className={amount}>20 s</strong> of free GPU quota per edit
+        Reserves about <strong className={amount}>{EDIT_GPU_SECONDS} s</strong> of free GPU quota per edit
       </>
     )
   }

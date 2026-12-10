@@ -36,6 +36,7 @@ backend/
 | POST   | `/api/edits`      | multipart `image`, `prompt`, optional `provider`, `quality` → `202 {job_id}` (an image-edit job) |
 | GET    | `/api/jobs/{id}`  | status `queued`/`running`/`done`/`failed`, `kind` (`video`/`image`), progress, cost, error, URLs |
 | GET    | `/api/jobs`       | history, newest first (`?limit=50`)                    |
+| GET    | `/api/usage`      | per provider: free GPU quota left (`hf_space`), spending today/this month and credit left (`xai`) |
 | GET    | `/api/health`     | `{status, provider, providers: [{id, label, capabilities, image_edit}]}` |
 | GET    | `/media/videos/…` | generated videos (static files)                        |
 | GET    | `/media/uploads/…`| uploaded images (static files)                         |
@@ -85,6 +86,9 @@ in `.env` picks the default. To offer only some, list them: `PROVIDERS=mock,xai`
   xAI needs input images of at least 512 pixels in total and at most 25 MB; the UI checks the
   size first, and xAI's other refusals (content filter, credit, rate limits) become friendly errors.
   **The key spends money: run it locally only, don't deploy a public site with it.**
+  To show the credit left, also set `XAI_MANAGEMENT_KEY` and `XAI_TEAM_ID` (a management key from
+  the xAI console, read with the Management API's prepaid balance endpoint). Without them the app
+  still shows spending, added up from the job history.
 
 ## Tests
 

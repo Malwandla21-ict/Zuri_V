@@ -32,6 +32,8 @@ class Settings:
     hf_space_id: str
     hf_edit_space_id: str
     xai_api_key: str | None
+    xai_management_key: str | None  # optional: only to show the credit left
+    xai_team_id: str | None
     cors_origins: list[str]
     cors_origin_regex: str | None
     data_dir: Path
@@ -63,6 +65,8 @@ def load_settings() -> Settings:
         hf_space_id=os.getenv("HF_SPACE_ID") or "zerogpu-aoti/wan2-2-fp8da-aoti-faster",
         hf_edit_space_id=os.getenv("HF_EDIT_SPACE_ID") or "LPX55/Qwen-Image-Edit-2511-Turbo-Lightning",
         xai_api_key=os.getenv("XAI_API_KEY") or None,
+        xai_management_key=os.getenv("XAI_MANAGEMENT_KEY") or None,
+        xai_team_id=os.getenv("XAI_TEAM_ID") or None,
         cors_origins=_csv(os.getenv("CORS_ORIGINS", "http://localhost:5173")),
         cors_origin_regex=os.getenv("CORS_ORIGIN_REGEX") or None,
         data_dir=Path(os.getenv("DATA_DIR") or BACKEND_DIR / "data"),

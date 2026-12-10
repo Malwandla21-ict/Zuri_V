@@ -113,6 +113,29 @@ class ImageEditCapabilitiesOut(BaseModel):
         )
 
 
+class GpuQuotaOut(BaseModel):
+    remaining_seconds: float
+    total_seconds: float
+    resets_at: str | None = None  # ISO time; None until the quota is first used
+
+
+class SpendingOut(BaseModel):
+    today_usd: float
+    month_usd: float
+
+
+class ProviderUsageOut(BaseModel):
+    id: str
+    gpu_quota: GpuQuotaOut | None = None  # hf_space: free GPU time left today
+    spending: SpendingOut | None = None  # paid providers: from the job history
+    credit_usd: float | None = None  # xai: prepaid credit left (needs XAI_MANAGEMENT_KEY)
+    note: str | None = None  # why something couldn't be checked
+
+
+class UsageOut(BaseModel):
+    providers: list[ProviderUsageOut]
+
+
 class ProviderOut(BaseModel):
     id: str  # send this as `provider` when creating a job
     label: str

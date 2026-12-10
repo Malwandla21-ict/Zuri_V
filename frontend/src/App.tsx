@@ -7,6 +7,7 @@ import { ImageDropzone } from './components/ImageDropzone'
 import { JobStage } from './components/JobStage'
 import { ModelPicker } from './components/ModelPicker'
 import { ModeSwitch, type Mode } from './components/ModeSwitch'
+import { UsageNote } from './components/UsageNote'
 import { EditSettingsPanel, SettingsPanel } from './components/SettingsPanel'
 import { useJobPolling } from './hooks/useJobPolling'
 import {
@@ -15,12 +16,15 @@ import {
   createJob,
   fetchResultFile,
   getHealth,
+  getUsage,
   listJobs,
   type Capabilities,
   type Health,
   type Job,
   type Provider,
+  type ProviderUsage,
 } from './lib/api'
+import { EDIT_GPU_SECONDS, estimateGpuSeconds } from './lib/estimate'
 import { modelLabel } from './lib/models'
 import { card, cardHeading, dangerSecondaryButton } from './lib/ui'
 
@@ -110,6 +114,8 @@ export default function App() {
   const [health, setHealth] = useState<Health | null>(null)
   const [offline, setOffline] = useState(false)
   const [history, setHistory] = useState<Job[]>([])
+  // Quota, spending and credit left per provider, refreshed after every job.
+  const [usage, setUsage] = useState<ProviderUsage[]>([])
   const [historyLoading, setHistoryLoading] = useState(true)
 
   // The job in the result card: the one we're polling, or one picked from history.
@@ -155,15 +161,32 @@ export default function App() {
     [],
   )
 
+  // A failed check just leaves the usage line out; the rest of the page doesn't depend on it.
+  const loadUsage = useCallback(
+    () =>
+      getUsage()
+        .then((u) => setUsage(u.providers))
+        .catch(() => {}),
+    [],
+  )
+
+  /** When a job finishes: refresh the history and what's left to spend. */
+  const handleJobFinished = useCallback(() => {
+    loadHistory()
+    loadUsage()
+  }, [loadHistory, loadUsage])
+
   useEffect(() => {
     loadHealth()
     loadHistory()
-  }, [loadHealth, loadHistory])
+    loadUsage()
+  }, [loadHealth, loadHistory, loadUsage])
 
   function retryConnection() {
     setHistoryLoading(true)
     loadHealth()
     loadHistory()
+    loadUsage()
   }
 
   // Edit mode only exists when some provider can edit images (hf_space can't).
@@ -178,7 +201,7 @@ export default function App() {
   const prompt = prompts[activeMode]
   const setPrompt = (text: string) => setPrompts((current) => ({ ...current, [activeMode]: text }))
 
-  const { job: polledJob, connectionLost } = useJobPolling(activeJobId, loadHistory)
+  const { job: polledJob, connectionLost } = useJobPolling(activeJobId, handleJobFinished)
   const stageJob = pickedJob ?? polledJob
   const jobInFlight =
     activeJobId !== null && (polledJob === null || polledJob.status === 'queued' || polledJob.status === 'running')
@@ -316,6 +339,20 @@ export default function App() {
   }
 
   const imageSize = image?.width && image.height ? { width: image.width, height: image.height } : null
+
+  // What the next job will probably use, for the usage line's "not enough left" warning.
+  const activeUsage = usage.find((u) => u.id === activeProvider?.id) ?? null
+  let needGpuSeconds: number | null = null
+  let needUsd: number | null = null
+  if (activeMode === 'video' && videoCaps) {
+    if (videoCaps.cost_basis === 'gpu_quota') needGpuSeconds = estimateGpuSeconds(duration, imageSize?.width, imageSize?.height)
+    const perSecond = videoCaps.qualities.find((q) => q.id === quality)?.usd_per_second
+    if (videoCaps.cost_basis === 'usd' && perSecond != null) needUsd = perSecond * duration
+  } else if (activeMode === 'edit' && editCaps) {
+    if (editCaps.cost_basis === 'gpu_quota') needGpuSeconds = EDIT_GPU_SECONDS
+    const perImage = editCaps.qualities.find((q) => q.id === editQuality)?.usd_per_image
+    if (editCaps.cost_basis === 'usd' && perImage != null) needUsd = perImage
+  }
   const waitingForApi = offline && !health
   const canGenerate = !generating && !!image && !!prompt.trim() && !waitingForApi
 
@@ -361,6 +398,8 @@ export default function App() {
                   onChange={(id) => selectModel(activeMode, id)}
                 />
               )}
+
+              {activeUsage && <UsageNote usage={activeUsage} needGpuSeconds={needGpuSeconds} needUsd={needUsd} />}
 
               <ImageDropzone
                 file={image?.file ?? null}
