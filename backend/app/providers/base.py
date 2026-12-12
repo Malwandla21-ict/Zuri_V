@@ -115,6 +115,7 @@ class ImageEditCapabilities:
     cost_basis: Literal["free", "gpu_quota", "usd"]
     qualities: tuple[QualityOption, ...] = ()
     min_pixels: int = 0  # smallest input the service accepts (width x height)
+    supports_seed: bool = False
 
     def quality(self, quality_id: str | None) -> QualityOption | None:
         """Look up a quality by id; None picks the first (default) one."""
@@ -130,6 +131,7 @@ class ImageEditResult:
     content: bytes  # the edited image file
     extension: str  # ".jpg", ".png" or ".webp", from the type the service sent back
     cost_usd: float | None = None
+    seed: int | None = None  # the seed actually used, if the editor has seeds
 
 
 class ImageEditor(ABC):
@@ -138,9 +140,10 @@ class ImageEditor(ABC):
     capabilities: ImageEditCapabilities
 
     @abstractmethod
-    def edit(self, image_path: Path, prompt: str, quality: str | None) -> ImageEditResult:
+    def edit(self, image_path: Path, prompt: str, quality: str | None, seed: int | None = None) -> ImageEditResult:
         """
         Apply the instruction in `prompt` to the image at `image_path`.
+        `seed` is only given when the capabilities say `supports_seed`; None = random.
 
         Blocking, like VideoProvider.generate(); the job runner calls it in a
         background thread. Raise a ProviderError subclass with a user-friendly

@@ -137,12 +137,17 @@ class ImageEditCapabilitiesOut(BaseModel):
     cost_basis: Literal["free", "gpu_quota", "usd"]
     qualities: list[QualityOut]
     min_pixels: int  # smallest input image the service accepts (width x height)
+    supports_seed: bool
 
     @classmethod
     def from_editor(cls, editor: ImageEditor) -> "ImageEditCapabilitiesOut":
         caps = editor.capabilities
         return cls(
-            label=editor.label, cost_basis=caps.cost_basis, qualities=_qualities_out(caps.qualities), min_pixels=caps.min_pixels
+            label=editor.label,
+            cost_basis=caps.cost_basis,
+            qualities=_qualities_out(caps.qualities),
+            min_pixels=caps.min_pixels,
+            supports_seed=caps.supports_seed,
         )
 
 

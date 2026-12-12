@@ -207,6 +207,7 @@ def test_health_offers_image_editing(client):
         "cost_basis": "free",
         "qualities": [],
         "min_pixels": 512,
+        "supports_seed": True,
     }
 
 
@@ -224,6 +225,29 @@ def test_edit_lifecycle_ends_with_an_image(client, png):
     edited = client.get(job["edited_image_url"])
     assert edited.status_code == 200
     assert edited.content == png  # the mock hands the image back unchanged
+
+
+def test_edit_seed_is_stored_and_returned(client, png):
+    job_id = edit(client, png, seed="12345").json()["job_id"]
+    assert client.get(f"/api/jobs/{job_id}").json()["seed"] == 12345
+
+
+def test_edit_without_a_seed_records_the_random_one(client, png):
+    job_id = edit(client, png).json()["job_id"]
+    assert isinstance(client.get(f"/api/jobs/{job_id}").json()["seed"], int)
+
+
+@pytest.mark.parametrize("seed", ["-1", "2147483648", "abc"])
+def test_bad_edit_seeds_are_rejected(client, png, seed):
+    assert edit(client, png, seed=seed).status_code == 422
+
+
+def test_edit_seed_is_refused_when_the_editor_has_none(client, png, monkeypatch):
+    editor = client.app.state.providers["mock"].editor
+    monkeypatch.setattr(editor, "capabilities", dataclasses.replace(editor.capabilities, supports_seed=False))
+    response = edit(client, png, seed="7")
+    assert response.status_code == 422
+    assert "doesn't support seeds" in response.json()["detail"]
 
 
 def test_edits_show_up_in_history_next_to_videos(client, png):

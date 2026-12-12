@@ -216,6 +216,9 @@ async def create_edit(
     background_tasks: BackgroundTasks,
     image: UploadFile = File(..., description="JPEG, PNG or WebP image to edit"),
     prompt: str = Form(..., description="What to change, e.g. 'make it an oil painting'", max_length=MAX_PROMPT_LENGTH),
+    seed: int | None = Form(
+        None, ge=0, le=MAX_SEED, description="Reuse a seed to reproduce an edit (if the editor supports it)."
+    ),
     quality: str | None = Form(None, description="Quality option id (see the provider's image_edit in /api/health)."),
     provider: str | None = Form(None, description="Provider id from /api/health. Empty = the default."),
 ) -> JobCreated:
@@ -230,6 +233,10 @@ async def create_edit(
     prompt = prompt.strip()
     if not prompt:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Please describe the edit you want.")
+    if seed is not None and not editor.capabilities.supports_seed:
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT, "This image editor doesn't support seeds. Leave the seed empty."
+        )
     quality = _validate_edit_quality(editor.capabilities, quality)
 
     job_id = uuid.uuid4().hex
@@ -240,6 +247,7 @@ async def create_edit(
         provider=editor.name,
         image_filename=image_filename,
         duration_seconds=0,  # images have no length
+        seed=seed,
         quality=quality,
         job_id=job_id,
         kind="image",

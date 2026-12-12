@@ -192,7 +192,13 @@ class XAIImageEditor(ImageEditor):
         self.timeout_seconds = timeout_seconds
         self.transport = transport
 
-    def edit(self, image_path: Path, prompt: str, quality: str | None) -> ImageEditResult:
+    def edit(
+        self,
+        image_path: Path,
+        prompt: str,
+        quality: str | None,
+        seed: int | None = None,  # the API has no seed parameter, so this is never set
+    ) -> ImageEditResult:
         option = self.capabilities.quality(quality)
         assert option is not None  # validated by the API route
         model = IMAGE_MODELS[option.id]

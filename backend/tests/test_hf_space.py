@@ -69,6 +69,25 @@ def test_edit_returns_the_spaces_image(fake_space, photo, tmp_path):
     assert (call["width"], call["height"]) == (256, 256)  # = keep the input's shape
 
 
+def test_edit_uses_a_random_seed_and_reports_it(fake_space, photo, tmp_path):
+    output = tmp_path / "image.png"
+    output.write_bytes(b"edited")
+    fake_space.result = ([{"image": str(output)}], 1234)
+    assert editor().edit(photo, "edit", None).seed == 1234
+    assert fake_space.calls[0]["randomize_seed"] is True
+
+
+@pytest.mark.parametrize("seed", [0, 48213])  # 0 is a real seed, not "random"
+def test_edit_reuses_a_given_seed(fake_space, photo, tmp_path, seed):
+    output = tmp_path / "image.png"
+    output.write_bytes(b"edited")
+    fake_space.result = ([{"image": str(output)}], seed)
+    assert editor().edit(photo, "edit", None, seed).seed == seed
+    [call] = fake_space.calls
+    assert call["seed"] == seed
+    assert call["randomize_seed"] is False
+
+
 def test_edit_accepts_a_file_dict_in_the_gallery(fake_space, photo, tmp_path):
     output = tmp_path / "image.jpeg"
     output.write_bytes(b"edited")

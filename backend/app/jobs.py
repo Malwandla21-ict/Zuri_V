@@ -77,7 +77,7 @@ def run_edit_job(job_id: str, editor: ImageEditor) -> None:
         db.update_job(job_id, status="running")
         image_path = settings.uploads_dir / job["image_filename"]
         try:
-            result = editor.edit(image_path, job["prompt"], job["quality"])
+            result = editor.edit(image_path, job["prompt"], job["quality"], job["seed"])
         except Exception as exc:
             _record_failure(job_id, exc)
             return
@@ -87,7 +87,12 @@ def run_edit_job(job_id: str, editor: ImageEditor) -> None:
         if result.extension not in (".png", ".jpg"):
             edited_filename = _as_png(settings.edits_dir / edited_filename)
         db.update_job(
-            job_id, status="done", edited_filename=edited_filename, cost_usd=result.cost_usd, progress=100
+            job_id,
+            status="done",
+            edited_filename=edited_filename,
+            seed=result.seed,
+            cost_usd=result.cost_usd,
+            progress=100,
         )
         log.info("Edit job %s done", job_id)
 

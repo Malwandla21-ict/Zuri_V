@@ -72,16 +72,20 @@ class MockImageEditor(ImageEditor):
     name = "mock"
     label = "Mock provider (image unchanged)"
     # Same minimum input size as xAI, so the UI's size check can be tried for free.
-    capabilities = ImageEditCapabilities(cost_basis="free", min_pixels=512)
+    capabilities = ImageEditCapabilities(cost_basis="free", min_pixels=512, supports_seed=True)
 
     def __init__(self, delay_seconds: float = 8.0) -> None:
         # Real edits are much quicker than videos, so the mock waits less too.
         self.delay_seconds = delay_seconds / 4
 
-    def edit(self, image_path: Path, prompt: str, quality: str | None) -> ImageEditResult:
+    def edit(self, image_path: Path, prompt: str, quality: str | None, seed: int | None = None) -> ImageEditResult:
         time.sleep(self.delay_seconds)
         _raise_for_trigger(prompt, "image")
-        return ImageEditResult(content=image_path.read_bytes(), extension=image_path.suffix)
+        return ImageEditResult(
+            content=image_path.read_bytes(),
+            extension=image_path.suffix,
+            seed=seed if seed is not None else random.randint(0, MAX_SEED),
+        )
 
 
 def _raise_for_trigger(prompt: str, what: str) -> None:

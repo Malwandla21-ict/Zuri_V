@@ -104,7 +104,7 @@ class HFSpaceProvider(VideoProvider):
 class HFSpaceImageEditor(ImageEditor):
     name = "hf_space"  # offered under the same provider as Wan, so one HF_TOKEN turns on both
     label = "Qwen Image Edit on Hugging Face"
-    capabilities = ImageEditCapabilities(cost_basis="gpu_quota", min_pixels=64)
+    capabilities = ImageEditCapabilities(cost_basis="gpu_quota", min_pixels=64, supports_seed=True)
 
     # The Space's fast "Lightning" setup: 4 steps at guidance 1. More steps would
     # ask for more GPU time than a free account gets per job.
@@ -118,7 +118,7 @@ class HFSpaceImageEditor(ImageEditor):
         self.space_id = space_id
         self.token = token
 
-    def edit(self, image_path: Path, prompt: str, quality: str | None) -> ImageEditResult:
+    def edit(self, image_path: Path, prompt: str, quality: str | None, seed: int | None = None) -> ImageEditResult:
         try:
             client = Client(self.space_id, token=self.token, verbose=False)
         except Exception as exc:
@@ -129,11 +129,11 @@ class HFSpaceImageEditor(ImageEditor):
             ) from exc
 
         try:
-            gallery, _seed = client.predict(
+            gallery, used_seed = client.predict(
                 images=[{"image": handle_file(str(image_path)), "caption": None}],
                 prompt=prompt,
-                seed=0,
-                randomize_seed=True,
+                seed=seed if seed is not None else 0,
+                randomize_seed=seed is None,
                 true_guidance_scale=self.GUIDANCE,
                 num_inference_steps=self.STEPS,
                 height=self.AUTO_SIZE,
@@ -150,7 +150,11 @@ class HFSpaceImageEditor(ImageEditor):
         extension = path.suffix.lower().replace(".jpeg", ".jpg")
         if extension not in (".jpg", ".png", ".webp"):
             raise ProviderError("The image editor returned a file type we can't show. Please try again.")
-        return ImageEditResult(content=path.read_bytes(), extension=extension)
+        return ImageEditResult(
+            content=path.read_bytes(),
+            extension=extension,
+            seed=int(used_seed) if used_seed is not None else seed,
+        )
 
 
 def _first_image_path(gallery) -> Path | None:

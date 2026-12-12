@@ -69,6 +69,7 @@ export interface ImageEditCapabilities {
   qualities: QualityOption[]
   /** Smallest input image the service accepts, as width × height. */
   min_pixels: number
+  supports_seed: boolean
 }
 
 /** One AI service the user can pick in the Model menu. Mirrors ProviderOut. */
@@ -201,12 +202,14 @@ export function createEdit(
   prompt: string,
   provider: string,
   quality: string | null,
+  seed: number | null, // null = random (or not supported)
 ): Promise<JobCreated> {
   const form = new FormData()
   form.append('image', image)
   form.append('prompt', prompt)
   form.append('provider', provider)
   if (quality !== null) form.append('quality', quality)
+  if (seed !== null) form.append('seed', String(seed))
   return request('/api/edits', { method: 'POST', body: form })
 }
 

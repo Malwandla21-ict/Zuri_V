@@ -36,6 +36,7 @@ import { card, cardHeading, dangerSecondaryButton } from './lib/ui'
 
 const MAX_PROMPT_LENGTH = 500
 const PROMPT_WARN_LENGTH = 450
+const MAX_SEED = 2147483647
 const MIN_SIDE_PIXELS = 8 // xAI needs each side to be at least 8 px...
 
 /** Words that change between the two modes. */
@@ -96,6 +97,13 @@ function fitDuration(seconds: number, caps: Capabilities): number {
   return Math.min(caps.max_duration, Math.max(caps.min_duration, stepped))
 }
 
+/** The seed field's text as a number; null = random, undefined = not a valid seed. */
+function parseSeed(text: string): number | null | undefined {
+  if (text.trim() === '') return null
+  const value = Number(text)
+  return Number.isInteger(value) && value >= 0 && value <= MAX_SEED ? value : undefined
+}
+
 const isDesktop = () => window.matchMedia('(min-width: 1024px)').matches
 const scrollBehavior = (): ScrollBehavior =>
   window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth'
@@ -112,6 +120,7 @@ export default function App() {
   const [quality, setQuality] = useState<string | null>(null)
   const [seed, setSeed] = useState('')
   const [editQuality, setEditQuality] = useState<string | null>(null)
+  const [editSeed, setEditSeed] = useState('')
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [submitting, setSubmitting] = useState(false)
   const [formError, setFormError] = useState<string | null>(null)
@@ -306,12 +315,8 @@ export default function App() {
     if (activeMode === 'edit') return submitEdit(image)
 
     if (!videoProvider || !videoCaps) return
-    const supportsSeed = videoCaps.supports_seed
-    const seedNumber = !supportsSeed || seed.trim() === '' ? null : Number(seed)
-    if (seedNumber !== null && (!Number.isInteger(seedNumber) || seedNumber < 0 || seedNumber > 2147483647)) {
-      setSettingsOpen(true)
-      return setFormError('Seed must be a whole number between 0 and 2147483647.')
-    }
+    const seedNumber = videoCaps.supports_seed ? parseSeed(seed) : null
+    if (seedNumber === undefined) return rejectSeed()
 
     setFormError(null)
     setSubmitting(true)
@@ -333,6 +338,11 @@ export default function App() {
     }
   }
 
+  function rejectSeed() {
+    setSettingsOpen(true)
+    setFormError(`Seed must be a whole number between 0 and ${MAX_SEED}.`)
+  }
+
   async function submitEdit(image: SelectedImage) {
     if (!editProvider) return
     // xAI refuses tiny images; catch that here instead of after an upload.
@@ -342,13 +352,15 @@ export default function App() {
         `This image is too small to edit (${image.width} × ${image.height}). It needs at least ${minPixels} pixels, e.g. 23 × 23.`,
       )
     }
+    const seedNumber = editCaps?.supports_seed ? parseSeed(editSeed) : null
+    if (seedNumber === undefined) return rejectSeed()
 
     setFormError(null)
     setSubmitting(true)
     setPickedJob(null)
     revealResult()
     try {
-      const { job_id } = await createEdit(image.file, prompt.trim(), editProvider.id, editQuality)
+      const { job_id } = await createEdit(image.file, prompt.trim(), editProvider.id, editQuality, seedNumber)
       setActiveJobId(job_id)
       loadHistory()
     } catch (error) {
@@ -395,6 +407,7 @@ export default function App() {
       } else {
         const qualities = provider.image_edit?.qualities ?? []
         setEditQuality(qualities.some((q) => q.id === job.quality) ? job.quality : (qualities[0]?.id ?? null))
+        setEditSeed('')
       }
     }
     window.scrollTo({ top: 0, behavior: scrollBehavior() })
@@ -431,6 +444,17 @@ export default function App() {
     const result = await deleteJobs(ids)
     forgetJobs(result.deleted)
     return result
+  }
+
+  /**
+   * "Reuse seed" on an edited image: load the whole edit again, seed included, so only
+   * the wording needs changing. A seed means nothing without the photo it was used on.
+   */
+  async function handleReuseEditSeed(job: Job) {
+    if (job.seed === null) return
+    await handleUseAgain(job)
+    setEditSeed(String(job.seed))
+    setSettingsOpen(true)
   }
 
   /** "Reuse seed": switch to the model that made the video and fill in its seed. */
@@ -480,7 +504,8 @@ export default function App() {
           {offline && <OfflineBanner onRetry={retryConnection} />}
 
           <div className="flex flex-col gap-4 lg:grid lg:grid-cols-[minmax(0,380px)_minmax(0,1fr)] lg:items-start lg:gap-6 xl:grid-cols-[420px_minmax(0,1fr)]">
-            <form onSubmit={handleSubmit} aria-busy={generating} className={`${card} flex flex-col gap-5 lg:sticky lg:top-6`}>
+            {/* noValidate: our own messages instead of the browser's, which can't show inside closed Settings. */}
+            <form noValidate onSubmit={handleSubmit} aria-busy={generating} className={`${card} flex flex-col gap-5 lg:sticky lg:top-6`}>
               <h2 className={cardHeading}>{copy.heading}</h2>
 
               {editCaps && (
@@ -553,6 +578,8 @@ export default function App() {
                   onToggle={setSettingsOpen}
                   quality={editQuality}
                   onQualityChange={setEditQuality}
+                  seed={editSeed}
+                  onSeedChange={setEditSeed}
                   disabled={generating}
                 />
               )}
@@ -611,6 +638,7 @@ export default function App() {
               providers={health?.providers ?? []}
               mode={activeMode}
               onReuseSeed={handleReuseSeed}
+              onReuseEditSeed={handleReuseEditSeed}
               onAnimate={handleAnimate}
               manage={{ onUpdate: handleUpdateJob, onDelete: handleDeleteJob, onUseAgain: handleUseAgain }}
               tools={health?.tools ?? null}

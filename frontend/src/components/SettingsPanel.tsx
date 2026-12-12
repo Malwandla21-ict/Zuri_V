@@ -1,4 +1,4 @@
-import type { CSSProperties } from 'react'
+import type { CSSProperties, ReactNode } from 'react'
 import type { Capabilities, ImageEditCapabilities, QualityOption } from '../lib/api'
 import { EDIT_GPU_SECONDS, estimateGpuSeconds, outputSize } from '../lib/estimate'
 import { formatSeconds } from '../lib/format'
@@ -99,27 +99,46 @@ export function SettingsPanel({
         </div>
 
         {caps.supports_seed && (
-          <div className="flex flex-col gap-2">
-            <label htmlFor="seed" className="text-sm font-semibold">
-              Seed <span className="font-normal text-muted">(optional)</span>
-            </label>
-            <input
-              id="seed"
-              type="number"
-              inputMode="numeric"
-              min={0}
-              max={MAX_SEED}
-              placeholder="Random"
-              value={seed}
-              disabled={disabled}
-              onChange={(e) => onSeedChange(e.target.value)}
-              className="h-11 w-full rounded-field border border-line-strong bg-surface px-3.5 text-base tabular-nums focus:border-ink focus:outline-3 focus:outline-offset-0 focus:outline-line disabled:border-line disabled:bg-paper-2 disabled:text-muted lg:text-[15px]"
-            />
-            <p className="text-[13px] text-muted">Same photo, prompt and seed give the same video. Leave empty for random.</p>
-          </div>
+          <SeedField seed={seed} onChange={onSeedChange} disabled={disabled}>
+            Same photo, prompt and seed give the same video. Leave empty for random.
+          </SeedField>
         )}
       </div>
     </details>
+  )
+}
+
+function SeedField({
+  seed,
+  onChange,
+  disabled,
+  children,
+}: {
+  seed: string
+  onChange: (seed: string) => void
+  disabled?: boolean
+  /** The helper text under the field. */
+  children: ReactNode
+}) {
+  return (
+    <div className="flex flex-col gap-2">
+      <label htmlFor="seed" className="text-sm font-semibold">
+        Seed <span className="font-normal text-muted">(optional)</span>
+      </label>
+      <input
+        id="seed"
+        type="number"
+        inputMode="numeric"
+        min={0}
+        max={MAX_SEED}
+        placeholder="Random"
+        value={seed}
+        disabled={disabled}
+        onChange={(e) => onChange(e.target.value)}
+        className="h-11 w-full rounded-field border border-line-strong bg-surface px-3.5 text-base tabular-nums focus:border-ink focus:outline-3 focus:outline-offset-0 focus:outline-line disabled:border-line disabled:bg-paper-2 disabled:text-muted lg:text-[15px]"
+      />
+      <p className="text-[13px] text-muted">{children}</p>
+    </div>
   )
 }
 
@@ -174,14 +193,29 @@ interface EditProps {
   onToggle: (open: boolean) => void
   quality: string | null
   onQualityChange: (quality: string) => void
+  seed: string
+  onSeedChange: (seed: string) => void
   disabled?: boolean
 }
 
-/** Settings for Edit image mode: just the quality (and its price), from GET /api/health image_edit. */
-export function EditSettingsPanel({ caps, open, onToggle, quality, onQualityChange, disabled }: EditProps) {
+/** Settings for Edit image mode: quality (and its price) and seed, from GET /api/health image_edit. */
+export function EditSettingsPanel({
+  caps,
+  open,
+  onToggle,
+  quality,
+  onQualityChange,
+  seed,
+  onSeedChange,
+  disabled,
+}: EditProps) {
   const selected = caps.qualities.find((q) => q.id === quality)
   const price = selected?.usd_per_image ?? null
-  const summary = selected ? [selected.label.split(' · ')[0], price !== null ? `$${price.toFixed(2)}` : null] : ['Free']
+  const summary = [
+    selected ? selected.label.split(' · ')[0] : 'Free',
+    price !== null ? `$${price.toFixed(2)}` : null,
+    caps.supports_seed && seed ? `seed ${seed}` : null,
+  ]
 
   return (
     <details open={open} onToggle={(e) => onToggle(e.currentTarget.open)} className="rounded-box border border-line">
@@ -213,6 +247,12 @@ export function EditSettingsPanel({ caps, open, onToggle, quality, onQualityChan
         <p className="text-sm text-muted">
           <EditCostNote caps={caps} price={price} />
         </p>
+
+        {caps.supports_seed && (
+          <SeedField seed={seed} onChange={onSeedChange} disabled={disabled}>
+            Keep the photo and seed, and change only the wording to compare prompts. Leave empty for random.
+          </SeedField>
+        )}
       </div>
     </details>
   )

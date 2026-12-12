@@ -33,7 +33,7 @@ backend/
 | Method | Path              | What it does                                           |
 | ------ | ----------------- | ------------------------------------------------------ |
 | POST   | `/api/jobs`       | multipart `image`, `prompt`, optional `provider`, `duration_seconds`, `seed`, `quality` → `202 {job_id}` |
-| POST   | `/api/edits`      | multipart `image`, `prompt`, optional `provider`, `quality` → `202 {job_id}` (an image-edit job) |
+| POST   | `/api/edits`      | multipart `image`, `prompt`, optional `provider`, `seed`, `quality` → `202 {job_id}` (an image-edit job) |
 | GET    | `/api/jobs/{id}`  | status `queued`/`running`/`done`/`failed`, `kind` (`video`/`image`), progress, cost, error, URLs |
 | GET    | `/api/jobs`       | history, newest first: `?limit=50`, `kind=video\|image`, `starred=true`, `q=search`, `before=<created_at>` for the next page |
 | PATCH  | `/api/jobs/{id}`  | JSON `{title, starred}` (send only what changes; a blank title removes it) |
