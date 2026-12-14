@@ -1,13 +1,16 @@
 import { useEffect, useState, type ReactNode, type Ref } from 'react'
 import { downloadResult, mediaUrl, resultUrl, type Job, type Provider, type Tools } from '../lib/api'
 import { formatBytes, formatClock } from '../lib/format'
+import { REPLACE_FIXES } from '../lib/guides'
 import { ACTION_LABELS, ACTION_RUNNING } from '../lib/tools'
 import { card, cardHeading, primaryButton, secondaryButton } from '../lib/ui'
+import { AddToCharacter, type ShotTarget } from './AddToCharacter'
 import { FieldError } from './FieldError'
-import { AlertCircleIcon, DownloadIcon, GhostMark, Spinner, WifiOffIcon } from './icons'
+import { AlertCircleIcon, ChevronIcon, DownloadIcon, GhostMark, Spinner, WifiOffIcon } from './icons'
 import { JobManage, type ManageActions } from './JobManage'
 import { JobTools } from './JobTools'
 import type { Mode } from './ModeSwitch'
+import { TipsPanel } from './TipsPanel'
 
 interface Props {
   ref?: Ref<HTMLElement>
@@ -33,12 +36,17 @@ interface Props {
   /** Free Hugging Face GPU seconds left today, when known. */
   gpuLeft: number | null
   onToolStarted: (jobId: string) => void
+  /** The character shot last started from the Characters page. */
+  shotTarget: ShotTarget | null
 }
 
 const WAIT_HINTS: Record<string, string> = {
   mock: 'The mock provider takes a few seconds.',
   hf_space: 'This usually takes 1–5 minutes.',
   xai: 'This can take a few minutes.',
+  // Replace character
+  wan_animate: 'Replacing a character usually takes 3–8 minutes. The free Space may also queue you first.',
+  mock_replace: 'The mock takes a few seconds.',
 }
 
 const EDIT_WAIT_HINTS: Record<string, string> = {
@@ -81,6 +89,7 @@ function StageContent({
   tools,
   gpuLeft,
   onToolStarted,
+  shotTarget,
 }: Omit<Props, 'ref'>) {
   const jobProvider = job ? providers.find((p) => p.id === job.provider) : undefined
   if (submitting) {
@@ -118,6 +127,7 @@ function StageContent({
           onReuseSeed={onReuseEditSeed}
           onAnimate={onAnimate}
         />
+        <AddToCharacter key={`character-${job.id}`} job={job} target={shotTarget} />
         <JobTools key={`tools-${job.id}`} job={job} tools={tools} provider={jobProvider} gpuLeft={gpuLeft} onStarted={onToolStarted} />
         <JobManage key={job.id} job={job} {...manage} />
       </>
@@ -126,15 +136,21 @@ function StageContent({
   if (job.status === 'done') {
     // A provider that's no longer on offer: play the video, but no seed reuse.
     const caps = jobProvider?.capabilities
+    const replaced = job.action === 'replace'
+    const qualityLabel = replaced
+      ? `${tools?.replace?.qualities.find((q) => q.id === job.quality)?.label ?? job.quality} quality`
+      : (caps?.qualities.find((q) => q.id === job.quality)?.label ?? job.quality)
     return (
       <>
         <Result
           job={job}
-          qualityLabel={caps?.qualities.find((q) => q.id === job.quality)?.label ?? job.quality}
-          hasAudio={!!caps?.has_audio}
+          qualityLabel={qualityLabel}
+          // Replace character keeps the scene clip's own sound.
+          hasAudio={replaced || !!caps?.has_audio}
           canReuseSeed={!!caps?.supports_seed}
           onReuseSeed={() => onReuseSeed(job)}
         />
+        {replaced && <ReplaceFollowUp key={`replace-${job.id}`} job={job} />}
         <JobTools key={`tools-${job.id}`} job={job} tools={tools} provider={jobProvider} gpuLeft={gpuLeft} onStarted={onToolStarted} />
         <JobManage key={job.id} job={job} {...manage} />
       </>
@@ -152,6 +168,9 @@ function StageContent({
           {job.error_message && <p className="text-sm leading-[1.45] text-danger-ink">{job.error_message}</p>}
         </div>
         <SourceRow job={job} />
+        {job.action === 'replace' && job.error_code !== 'quota_exceeded' && (
+          <TipsPanel title="How to make it work next time" tips={REPLACE_FIXES} defaultOpen />
+        )}
         <JobManage key={job.id} job={job} {...manage} />
       </>
     )
@@ -167,6 +186,37 @@ function StageContent({
       )}
       <SourceRow job={job} />
     </>
+  )
+}
+
+/** Under a finished Replace character video: compare with the original clip, and what to change if it's off. */
+function ReplaceFollowUp({ job }: { job: Job }) {
+  return (
+    <div className="flex flex-col gap-2">
+      {job.scene_video_url && (
+        <details className="group rounded-box border border-line">
+          <summary className="flex h-11 cursor-pointer items-center justify-between gap-3 px-3.5 text-sm font-semibold">
+            Compare with the original clip
+            <ChevronIcon size={18} className="shrink-0 text-muted group-open:rotate-180" />
+          </summary>
+          <div className="flex gap-3 border-t border-line p-3">
+            <video
+              src={mediaUrl(job.scene_video_url)}
+              controls
+              muted
+              loop
+              playsInline
+              className="block max-h-[220px] w-auto max-w-[60%] rounded-field bg-black"
+            />
+            <div className="flex flex-col gap-1.5">
+              <span className="text-[13px] text-muted">Character photo</span>
+              <img src={mediaUrl(job.image_url)} alt="" className="max-h-[180px] w-auto rounded-field bg-sunken object-contain" />
+            </div>
+          </div>
+        </details>
+      )}
+      <TipsPanel title="Not quite right? What to change" tips={REPLACE_FIXES} />
+    </div>
   )
 }
 

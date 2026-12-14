@@ -41,6 +41,7 @@ and the result is saved in `data/edits/`.
 | `main.py` | All HTTP routes, input checks, CORS, serving media files |
 | `usage.py` | What's left: Hugging Face GPU quota, xAI spending (from the history) and credit |
 | `upscale.py` | Upscalers: SeedVR2 on Hugging Face, or a mock 2× resize |
+| `replace.py` | Replace character: Wan 2.2 Animate on Hugging Face (or a mock), and its route |
 | `media.py` | ffmpeg helpers: read a video, last frame, smooth, join two clips, WebP to PNG |
 | `jobs.py` | Runs jobs in the background, one at a time; turns crashes into `failed` jobs |
 | `db.py` | The SQLite job table: create, update, read, plus small migrations |
@@ -126,6 +127,15 @@ Smooth and the joining in Extend run ffmpeg on our own server (bundled by `image
 they're free. Upscale calls SeedVR2, which reserves 100 s of GPU per run: the API checks the
 quota first and says so rather than failing later. Extend starts the next clip on the last frame
 and drops that repeated frame when joining, so the cut doesn't stutter.
+
+**Replace character is a job made from a scene clip.** `POST /api/replacements` takes a video and
+ONE character photo. Only the chosen seconds are kept (`media.cut_scene`, at most 1280 px and
+30 fps), so the upload to the AI is small and "Use again" gets exactly the same clip. The job is a
+normal `video` row with `action = "replace"`, the clip in `scene_filename` and `swap | motion` in
+`replace_mode`. Wan Animate's Space asks for GPU time by clip length and runs on "xlarge" GPUs,
+which count double, so a 2 s Low clip needs 110 s: the API checks the quota first, and the form
+shows the cost of each choice and the longest clip a free day can cover. The advice shown in the
+app lives in `frontend/src/lib/guides.ts`, one place for every mode.
 
 **"What's left" comes from the source when it can.** The free GPU time is read live from your
 Hugging Face account (`get_zero_gpu_quota`). xAI spending is added up from the app's own job

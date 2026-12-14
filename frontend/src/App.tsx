@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
+import type { ShotTarget } from './components/AddToCharacter'
+import { CharactersPage } from './components/CharactersPage'
 import { FieldError } from './components/FieldError'
 import { Header } from './components/Header'
 import { HistoryGrid } from './components/HistoryGrid'
@@ -6,17 +8,22 @@ import { Spinner, WifiOffIcon } from './components/icons'
 import { ImageDropzone } from './components/ImageDropzone'
 import { JobStage } from './components/JobStage'
 import { ModelPicker } from './components/ModelPicker'
-import { ModeSwitch, type Mode } from './components/ModeSwitch'
+import { ModeSwitch, type FormMode, type Mode } from './components/ModeSwitch'
+import { ReplaceForm, type ReplacePreset } from './components/ReplaceForm'
+import { TipsPanel } from './components/TipsPanel'
 import { UsageNote } from './components/UsageNote'
 import { EditSettingsPanel, SettingsPanel } from './components/SettingsPanel'
 import { useJobPolling } from './hooks/useJobPolling'
+import { openPage, usePage } from './hooks/usePage'
 import {
   ApiError,
   createEdit,
   createJob,
   deleteJob,
   deleteJobs,
+  fetchCharacterPhoto,
   fetchResultFile,
+  fetchSceneFile,
   fetchSourceFile,
   getHealth,
   getUsage,
@@ -24,13 +31,18 @@ import {
   listJobs,
   updateJob,
   type Capabilities,
+  type Character,
+  type CharacterPhoto,
   type Health,
   type HistoryFilter,
   type Job,
+  type JobCreated,
   type Provider,
   type ProviderUsage,
+  type Shot,
 } from './lib/api'
 import { EDIT_GPU_SECONDS, estimateGpuSeconds } from './lib/estimate'
+import { ANIMATE_TIPS, EDIT_TIPS } from './lib/guides'
 import { modelLabel } from './lib/models'
 import { card, cardHeading, dangerSecondaryButton } from './lib/ui'
 
@@ -109,8 +121,10 @@ const scrollBehavior = (): ScrollBehavior =>
   window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth'
 
 export default function App() {
+  const page = usePage()
+
   // Form
-  const [mode, setMode] = useState<Mode>('video')
+  const [mode, setMode] = useState<FormMode>('video')
   // The model (provider id) picked for each mode.
   const [models, setModels] = useState<Record<Mode, string | null>>(loadSavedModels)
   const [image, setImageState] = useState<SelectedImage | null>(null)
@@ -143,6 +157,15 @@ export default function App() {
   // The job in the result card: the one we're polling, or one picked from history.
   const [activeJobId, setActiveJobId] = useState<string | null>(null)
   const [pickedJob, setPickedJob] = useState<Job | null>(null)
+
+  // The character shot being made with "Make with AI", so its result knows where it belongs.
+  const [shotTarget, setShotTarget] = useState<ShotTarget | null>(null)
+
+  // Replace character: what to load into its form, and the clip being uploaded.
+  const [replacePreset, setReplacePreset] = useState<ReplacePreset | null>(null)
+  // A new key starts the Replace form afresh, for "Use again" (which replaces everything in it).
+  const [replaceFormKey, setReplaceFormKey] = useState(0)
+  const [replaceUpload, setReplaceUpload] = useState<File | null>(null)
 
   const resultRef = useRef<HTMLElement>(null)
   const defaultsApplied = useRef(false)
@@ -245,7 +268,11 @@ export default function App() {
   const editProvider = pickProvider(health, 'edit', models.edit)
   const videoCaps = videoProvider?.capabilities ?? null
   const editCaps = editProvider?.image_edit ?? null
-  const activeMode: Mode = editCaps ? mode : 'video'
+  const activeMode: Mode = mode === 'edit' && editCaps ? 'edit' : 'video'
+  // Replace character has its own form; the result card and history are shared.
+  const replacer = health?.tools.replace ?? null
+  const replacing = mode === 'replace' && !!replacer
+  const availableModes: FormMode[] = ['video', ...(editCaps ? (['edit'] as const) : []), ...(replacer ? (['replace'] as const) : [])]
   const activeProvider = activeMode === 'edit' ? editProvider : videoProvider
   const modelChoices = providersFor(health, activeMode)
   const copy = COPY[activeMode]
@@ -370,6 +397,32 @@ export default function App() {
     }
   }
 
+  /** Replace character's form starts its job here, so the Result card follows it like any other. */
+  async function runReplacement(upload: File, start: () => Promise<JobCreated>): Promise<string | null> {
+    if (generating) return 'Wait for the current job to finish first.'
+    setSubmitting(true)
+    setReplaceUpload(upload)
+    setPickedJob(null)
+    revealResult()
+    try {
+      const { job_id } = await start()
+      setActiveJobId(job_id)
+      loadHistory()
+      return null
+    } catch (error) {
+      return error instanceof ApiError ? error.message : 'Something went wrong. Try again.'
+    } finally {
+      setSubmitting(false)
+    }
+  }
+
+  /** "Use in Replace character" on the Characters page: open Replace with this character's photo. */
+  function handleUseInReplace(character: Character, photo: CharacterPhoto) {
+    setReplacePreset({ key: Date.now(), characterId: character.id, photoId: photo.id })
+    setMode('replace')
+    openPage('create')
+  }
+
   /** "Animate this": load an edited image into the form as the photo for a new video. */
   async function handleAnimate(job: Job) {
     const file = await fetchResultFile(job)
@@ -377,6 +430,19 @@ export default function App() {
     setMode('video')
     setFormError(null)
     window.scrollTo({ top: 0, behavior: scrollBehavior() })
+  }
+
+  /** "Make with AI" on the Characters page: edit the main photo into another shot. */
+  async function handleMakeShot(character: Character, photo: CharacterPhoto, shot: Shot) {
+    if (generating) throw new Error('Wait for the current job to finish first.')
+    if (!editCaps) throw new Error('No image editor is available right now.')
+    setImage(await fetchCharacterPhoto(character, photo))
+    setMode('edit')
+    setPrompts((current) => ({ ...current, edit: shot.edit_prompt }))
+    setEditSeed('')
+    setFormError(null)
+    setShotTarget({ characterId: character.id, shotId: shot.id })
+    openPage('create')
   }
 
   function handlePick(job: Job) {
@@ -387,6 +453,21 @@ export default function App() {
 
   /** "Use again" / "Try again": put a job's photo, prompt, model and settings back into the form. */
   async function handleUseAgain(job: Job) {
+    if (job.action === 'replace') {
+      const [scene, photo] = await Promise.all([fetchSceneFile(job), fetchSourceFile(job)])
+      setReplacePreset({
+        key: Date.now(),
+        scene,
+        photo,
+        mode: job.replace_mode ?? undefined,
+        quality: job.quality ?? undefined,
+        seconds: job.duration_seconds,
+      })
+      setReplaceFormKey((key) => key + 1)
+      setMode('replace')
+      window.scrollTo({ top: 0, behavior: scrollBehavior() })
+      return
+    }
     const file = await fetchSourceFile(job)
     const forMode: Mode = job.kind === 'image' ? 'edit' : 'video'
     const provider = pickProvider(health, forMode, job.provider)
@@ -467,6 +548,19 @@ export default function App() {
     window.scrollTo({ top: 0, behavior: scrollBehavior() })
   }
 
+  const modeSwitch =
+    availableModes.length > 1 ? (
+      <ModeSwitch
+        mode={replacing ? 'replace' : activeMode}
+        available={availableModes}
+        disabled={generating}
+        onChange={(next) => {
+          setMode(next)
+          setFormError(null)
+        }}
+      />
+    ) : null
+
   const imageSize = image?.width && image.height ? { width: image.width, height: image.height } : null
 
   // What the next job will probably use, for the usage line's "not enough left" warning.
@@ -497,27 +591,40 @@ export default function App() {
 
   return (
     <>
-      <Header modelLabel={activeProvider ? modelLabel(activeProvider, activeMode) : null} offline={offline} />
+      <Header
+        page={page}
+        modelLabel={replacing ? replacer.label : activeProvider ? modelLabel(activeProvider, activeMode) : null}
+        offline={offline}
+      />
 
-      <main className="mx-auto w-full max-w-6xl px-4 pt-4 pb-8 md:px-6 lg:pt-8 lg:pb-16">
+      {page === 'characters' && (
+        <main className="mx-auto w-full max-w-6xl px-4 pt-4 pb-8 md:px-6 lg:pt-8 lg:pb-16">
+          <div className="mx-auto w-full max-w-2xl lg:max-w-none">
+            <CharactersPage
+              onMakeShot={handleMakeShot}
+              onUseInReplace={replacer ? handleUseInReplace : null}
+            />
+          </div>
+        </main>
+      )}
+
+      {/* Hidden rather than removed, so the form and a running job are still there when you come back. */}
+      <main hidden={page !== 'create'} className="mx-auto w-full max-w-6xl px-4 pt-4 pb-8 md:px-6 lg:pt-8 lg:pb-16">
         <div className="mx-auto flex w-full max-w-2xl flex-col gap-4 lg:max-w-none lg:gap-6">
           {offline && <OfflineBanner onRetry={retryConnection} />}
 
           <div className="flex flex-col gap-4 lg:grid lg:grid-cols-[minmax(0,380px)_minmax(0,1fr)] lg:items-start lg:gap-6 xl:grid-cols-[420px_minmax(0,1fr)]">
             {/* noValidate: our own messages instead of the browser's, which can't show inside closed Settings. */}
-            <form noValidate onSubmit={handleSubmit} aria-busy={generating} className={`${card} flex flex-col gap-5 lg:sticky lg:top-6`}>
+            <form
+              noValidate
+              hidden={replacing}
+              onSubmit={handleSubmit}
+              aria-busy={generating}
+              className={`${card} flex flex-col gap-5 lg:sticky lg:top-6`}
+            >
               <h2 className={cardHeading}>{copy.heading}</h2>
 
-              {editCaps && (
-                <ModeSwitch
-                  mode={activeMode}
-                  disabled={generating}
-                  onChange={(next) => {
-                    setMode(next)
-                    setFormError(null)
-                  }}
-                />
-              )}
+              {!replacing && modeSwitch}
 
               {activeProvider && modelChoices.length > 1 && (
                 <ModelPicker
@@ -570,6 +677,12 @@ export default function App() {
                   className="block min-h-28 w-full resize-y rounded-field border border-line-strong bg-surface px-3.5 py-3 text-base leading-[1.45] focus:border-ink focus:outline-3 focus:outline-offset-0 focus:outline-line disabled:resize-none disabled:border-line disabled:bg-paper-2 disabled:text-muted lg:text-[15px]"
                 />
               </div>
+
+              <TipsPanel
+                key={activeMode}
+                title={activeMode === 'edit' ? 'How to write a good edit' : 'How to get a good video'}
+                tips={activeMode === 'edit' ? EDIT_TIPS : ANIMATE_TIPS}
+              />
 
               {health && activeMode === 'edit' && editCaps && (
                 <EditSettingsPanel
@@ -629,11 +742,24 @@ export default function App() {
               </div>
             </form>
 
+            {replacer && (
+              <ReplaceForm
+                key={replaceFormKey}
+                replacer={replacer}
+                modeSwitch={replacing ? modeSwitch : null}
+                usage={replacer.cost_basis === 'gpu_quota' ? (usage.find((u) => u.id === 'hf_space') ?? null) : null}
+                busy={generating}
+                hidden={!replacing}
+                preset={replacePreset}
+                onSubmit={runReplacement}
+              />
+            )}
+
             <JobStage
               ref={resultRef}
               job={stageJob}
               submitting={!pickedJob && (submitting || (activeJobId !== null && polledJob === null))}
-              uploadFile={image?.file ?? null}
+              uploadFile={replacing ? replaceUpload : (image?.file ?? null)}
               connectionLost={!pickedJob && connectionLost}
               providers={health?.providers ?? []}
               mode={activeMode}
@@ -644,6 +770,7 @@ export default function App() {
               tools={health?.tools ?? null}
               gpuLeft={usage.find((u) => u.id === 'hf_space')?.gpu_quota?.remaining_seconds ?? null}
               onToolStarted={handleToolStarted}
+              shotTarget={shotTarget}
             />
           </div>
 

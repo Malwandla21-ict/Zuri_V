@@ -35,6 +35,18 @@ New to the code? Start with the short [developer guide](docs/DEVELOPER_GUIDE.pdf
   on our own server, free and unlimited) and **Extend** (a new clip starts on the last frame and
   is joined on, up to 60 s in total). Each makes a new history item; the original stays.
   Edited images are saved as PNG, even when the AI sends WebP.
+- **Replace character:** put your own character into a video in place of the person in it. They
+  take over the moves, face and expressions (Wan 2.2 Animate, free on a Hugging Face GPU). Or the
+  other way round: your character's photo copies the clip's moves. Pick the best seconds of the clip,
+  then a saved character or any photo, and the form checks what it can as you go (clip and photo size,
+  matching shapes, length, whether the free GPU time covers it), with tips at every step.
+- **Guidance everywhere:** each mode has short "how to get a good result" tips, and a finished
+  Replace character video says what to change if it isn't right.
+- **Characters:** collect about 20 training photos of yourself, someone who agreed, or an invented
+  character. A shot list shows what's missing, photos lose their hidden location data, and the set
+  downloads as a ZIP of images and captions for training a LoRA. (Training itself isn't built in yet.)
+  Each character shows whether it's ready for Replace character, which needs just ONE good Full body
+  photo (no character sheet).
 - **Clear errors** for the things that really go wrong: out of quota or credit, blocked by the
   content filter, image too small or too large, service unreachable.
 - **Works on a phone** on the same Wi-Fi, with the API keys staying on the PC.
@@ -210,11 +222,14 @@ no login, so any visitor could spend the xAI credit.
 - [x] Phase 4: deployment setup (Dockerfile, deploy script, guide). Ready, intentionally not deployed.
 - [x] Phase 5: portfolio polish (README, diagrams, demo)
 - [x] Extras: xAI provider with sound, phone access, UI redesign, image editing, model switching,
-  free Qwen image edits, quota and credit tracking, history management, upscale/smooth/extend
+  free Qwen image edits, quota and credit tracking, history management, upscale/smooth/extend,
+  character training sets, Replace character with guided checks
 
 ## Limits
 
 - One generation runs at a time; extra jobs wait in a queue.
-- The free Hugging Face GPU quota allows only a few videos a day.
+- The free Hugging Face GPU quota allows only a few videos a day. Replace character is the
+  heaviest: a free account (300 s a day) fits about two 2 s Low clips, up to 10 s at Low, and
+  Medium only for very short clips. A rented GPU removes this limit.
 - The demo GIF and screenshots use the mock provider, which returns a sample clip and leaves
   edited images unchanged.

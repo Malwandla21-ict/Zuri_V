@@ -11,8 +11,13 @@ const API_URL = import.meta.env.DEV ? '' : (import.meta.env.VITE_API_URL ?? '').
 export type JobStatus = 'queued' | 'running' | 'done' | 'failed'
 /** "image" is an image edit; "video" is image-to-video. */
 export type JobKind = 'video' | 'image'
-/** Made from another job's result: bigger and sharper, smoother motion, or longer. */
-export type JobAction = 'upscale' | 'smooth' | 'extend'
+/**
+ * Made from another job's result: bigger and sharper, smoother motion, or longer.
+ * "replace" is Replace character, made from a scene video (it has no parent job).
+ */
+export type JobAction = 'upscale' | 'smooth' | 'extend' | 'replace'
+/** Replace character: into the clip's scene, or the photo copies the clip's moves. */
+export type ReplaceMode = 'swap' | 'motion'
 export type ErrorCode = 'quota_exceeded' | 'content_blocked' | 'provider_error' | 'internal_error'
 
 // Mirrors JobOut in backend/app/schemas.py
@@ -38,6 +43,9 @@ export interface Job {
   image_url: string
   video_url: string | null
   edited_image_url: string | null
+  /** Replace character only: the scene clip it started from. */
+  scene_video_url: string | null
+  replace_mode: ReplaceMode | null
   created_at: string
   updated_at: string
 }
@@ -107,6 +115,23 @@ export interface Tools {
   smooth: boolean
   extend: boolean
   max_extended_seconds: number
+  /** Replace character; null when it isn't set up. */
+  replace: Replacer | null
+}
+
+/** Replace character: what the service takes and what a run costs. Mirrors ReplacerOut. */
+export interface Replacer {
+  label: string
+  cost_basis: 'free' | 'gpu_quota'
+  min_seconds: number
+  max_seconds: number
+  default_seconds: number
+  /** size is for a landscape clip; portrait clips come out the same size turned upright. */
+  qualities: { id: string; label: string; size: string }[]
+  /** GPU quota one run needs, per quality id: item 0 is min_seconds long, item 1 a second longer... */
+  gpu_seconds: Record<string, (number | null)[]> | null
+  /** The scene video's upload limit; only the chosen seconds are kept. */
+  max_upload_mb: number
 }
 
 /** What's left to spend for one provider. Mirrors ProviderUsageOut in backend/app/schemas.py */
@@ -211,6 +236,39 @@ export function createEdit(
   if (quality !== null) form.append('quality', quality)
   if (seed !== null) form.append('seed', String(seed))
   return request('/api/edits', { method: 'POST', body: form })
+}
+
+export interface ReplaceSettings {
+  mode: ReplaceMode
+  startSeconds: number
+  durationSeconds: number
+  quality: string
+  /** The saved character the photo belongs to (its consent was given when it was added). */
+  characterId: string | null
+  /** For any other photo: it's you, an adult who agreed, or an invented character. */
+  consent: boolean
+}
+
+/** Start Replace character. Poll it with getJob() like any job. */
+export function createReplacement(scene: File, photo: File, settings: ReplaceSettings): Promise<JobCreated> {
+  const form = new FormData()
+  form.append('video', scene)
+  form.append('image', photo)
+  form.append('mode', settings.mode)
+  form.append('start_seconds', settings.startSeconds.toFixed(2))
+  form.append('duration_seconds', String(settings.durationSeconds))
+  form.append('quality', settings.quality)
+  if (settings.characterId) form.append('character_id', settings.characterId)
+  form.append('consent', String(settings.consent))
+  return request('/api/replacements', { method: 'POST', body: form })
+}
+
+/** A Replace character job's scene clip as a File, to use it again. */
+export async function fetchSceneFile(job: Job): Promise<File> {
+  const response = job.scene_video_url ? await fetch(mediaUrl(job.scene_video_url)).catch(() => null) : null
+  if (!response?.ok) throw new ApiError("Couldn't load the scene clip. Please try again.", response?.status ?? 0)
+  const blob = await response.blob()
+  return new File([blob], `zuri-scene-${job.id.slice(0, 8)}.mp4`, { type: 'video/mp4' })
 }
 
 export function getJob(id: string): Promise<Job> {
@@ -325,4 +383,103 @@ export async function downloadResult(job: Job): Promise<void> {
 
 function extensionOf(url: string): string {
   return url.match(/\.[a-z0-9]+$/i)?.[0] ?? ''
+}
+
+// ---------------------------------------------------------------------------
+// Characters. Mirrors backend/app/characters.py
+// ---------------------------------------------------------------------------
+
+export type CharacterKind = 'original' | 'person'
+
+/** One kind of photo a full training set needs. */
+export interface Shot {
+  id: string
+  label: string
+  target: number
+  tip: string
+  /** Asks an image editor for this shot (used for invented characters). */
+  edit_prompt: string
+}
+
+export interface CharacterPhoto {
+  id: string
+  shot: string
+  note: string
+  image_url: string
+  width: number
+  height: number
+  /** Too small to teach fine detail. */
+  small: boolean
+  caption: string
+}
+
+export interface Character {
+  id: string
+  name: string
+  kind: CharacterKind
+  /** The made-up word that will call this character in prompts once it's trained. */
+  trigger: string
+  main_photo_id: string | null
+  photos: CharacterPhoto[]
+  created_at: string
+}
+
+export function listCharacters(): Promise<{ shots: Shot[]; characters: Character[] }> {
+  return request('/api/characters')
+}
+
+export function createCharacter(name: string, kind: CharacterKind, consent: boolean): Promise<Character> {
+  return request('/api/characters', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ name, kind, consent }),
+  })
+}
+
+export function updateCharacter(id: string, changes: { name?: string; main_photo_id?: string }): Promise<Character> {
+  return request(`/api/characters/${encodeURIComponent(id)}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(changes),
+  })
+}
+
+export function deleteCharacter(id: string): Promise<void> {
+  return request(`/api/characters/${encodeURIComponent(id)}`, { method: 'DELETE' })
+}
+
+export function addCharacterPhoto(id: string, image: File, shot: string): Promise<Character> {
+  const form = new FormData()
+  form.append('image', image)
+  form.append('shot', shot)
+  return request(`/api/characters/${encodeURIComponent(id)}/photos`, { method: 'POST', body: form })
+}
+
+export function updateCharacterPhoto(
+  id: string,
+  photoId: string,
+  changes: { shot?: string; note?: string },
+): Promise<Character> {
+  return request(`/api/characters/${encodeURIComponent(id)}/photos/${encodeURIComponent(photoId)}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(changes),
+  })
+}
+
+export function deleteCharacterPhoto(id: string, photoId: string): Promise<Character> {
+  return request(`/api/characters/${encodeURIComponent(id)}/photos/${encodeURIComponent(photoId)}`, { method: 'DELETE' })
+}
+
+/** The ZIP of photos and captions. The server marks it as a download, so a plain link works. */
+export function trainingSetUrl(id: string): string {
+  return `${API_URL}/api/characters/${encodeURIComponent(id)}/training-set`
+}
+
+/** Fetch a character's photo as a File, e.g. to edit it into a new shot. */
+export async function fetchCharacterPhoto(character: Character, photo: CharacterPhoto): Promise<File> {
+  const response = await fetch(mediaUrl(photo.image_url)).catch(() => null)
+  if (!response?.ok) throw new ApiError("Couldn't load the photo. Please try again.", response?.status ?? 0)
+  const blob = await response.blob()
+  return new File([blob], `${character.trigger}${extensionOf(photo.image_url)}`, { type: blob.type })
 }

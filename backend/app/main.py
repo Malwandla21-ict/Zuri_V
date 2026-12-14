@@ -10,13 +10,12 @@ import logging
 import shutil
 import uuid
 from contextlib import asynccontextmanager
-from pathlib import Path
 
 from fastapi import BackgroundTasks, FastAPI, File, Form, HTTPException, Query, Request, Response, UploadFile, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 
-from . import db, media, usage
+from . import characters, db, media, replace, usage
 from .config import settings
 from .jobs import run_edit_job, run_extend_job, run_job, run_smooth_job, run_upscale_job
 from .providers import MAX_SEED, Capabilities, ImageEditCapabilities, ProviderEntry, ProviderError, load_providers
@@ -31,17 +30,19 @@ from .schemas import (
     JobUpdate,
     ProviderOut,
     ProviderUsageOut,
+    ReplacerOut,
+    ReplaceQualityOut,
     SpendingOut,
     ToolsOut,
     UpscalerOut,
     UsageOut,
 )
+from .uploads import image_extension, save_upload
 from .upscale import Upscaler, create_upscaler
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 log = logging.getLogger("zuri")
 
-ALLOWED_IMAGE_TYPES = {"image/jpeg": ".jpg", "image/png": ".png", "image/webp": ".webp"}
 MAX_PROMPT_LENGTH = 500
 MAX_EXTENDED_SECONDS = 60  # Extend stops here: each step re-encodes, and long videos get slow
 
@@ -49,6 +50,7 @@ MAX_EXTENDED_SECONDS = 60  # Extend stops here: each step re-encodes, and long v
 settings.uploads_dir.mkdir(parents=True, exist_ok=True)
 settings.videos_dir.mkdir(parents=True, exist_ok=True)
 settings.edits_dir.mkdir(parents=True, exist_ok=True)
+settings.characters_dir.mkdir(parents=True, exist_ok=True)
 
 
 @asynccontextmanager
@@ -58,6 +60,7 @@ async def lifespan(app: FastAPI):
     app.state.providers = load_providers(settings)  # fails fast if misconfigured
     app.state.default_provider = settings.ai_provider
     app.state.upscaler = create_upscaler(settings)
+    app.state.replacer = replace.create_replacer(settings)
     log.info(
         "Zuri_V API ready. Providers: %s (default %s)",
         ", ".join(app.state.providers),
@@ -92,6 +95,10 @@ app.add_middleware(
 app.mount("/media/uploads", StaticFiles(directory=settings.uploads_dir), name="uploads")
 app.mount("/media/videos", StaticFiles(directory=settings.videos_dir), name="videos")
 app.mount("/media/edits", StaticFiles(directory=settings.edits_dir), name="edits")
+app.mount("/media/characters", StaticFiles(directory=settings.characters_dir), name="characters")
+
+app.include_router(characters.router)
+app.include_router(replace.router)
 
 
 @app.get("/", include_in_schema=False)
@@ -120,16 +127,39 @@ def health(request: Request) -> Health:
         smooth=True,
         extend=True,
         max_extended_seconds=MAX_EXTENDED_SECONDS,
+        replace=_replacer_out(request.app.state.replacer),
     )
     return Health(
         status="ok", provider=default, providers=[ProviderOut.from_entry(entry) for entry in entries], tools=tools
     )
 
 
+def _replacer_out(replacer: replace.CharacterReplacer | None) -> ReplacerOut | None:
+    if replacer is None:
+        return None
+    lengths = range(replacer.min_seconds, replacer.max_seconds + 1)
+    gpu = {q.id: [replacer.gpu_seconds(n, q.id) for n in lengths] for q in replacer.qualities}
+    return ReplacerOut(
+        label=replacer.label,
+        cost_basis=replacer.cost_basis,
+        min_seconds=replacer.min_seconds,
+        max_seconds=replacer.max_seconds,
+        default_seconds=replacer.default_seconds,
+        qualities=[ReplaceQualityOut(id=q.id, label=q.label, size=q.size) for q in replacer.qualities],
+        gpu_seconds=gpu if replacer.cost_basis == "gpu_quota" else None,
+        max_upload_mb=settings.max_video_upload_mb,
+    )
+
+
 @app.get("/api/usage", response_model=UsageOut, tags=["meta"])
 def get_usage(request: Request) -> UsageOut:
     """What's left to spend per provider: free GPU quota (hf_space), spending and credit (xai). Mock is free."""
-    return UsageOut(providers=[_provider_usage(name) for name in request.app.state.providers if name != "mock"])
+    names = [name for name in request.app.state.providers if name != "mock"]
+    # Replace character and Upscale can spend the free GPU quota even when Wan videos aren't offered.
+    tools = (request.app.state.upscaler, request.app.state.replacer)
+    if "hf_space" not in names and settings.hf_token and any(t and t.cost_basis == "gpu_quota" for t in tools):
+        names.append("hf_space")
+    return UsageOut(providers=[_provider_usage(name) for name in names])
 
 
 def _provider_usage(name: str) -> ProviderUsageOut:
@@ -471,6 +501,7 @@ def _delete(row: dict) -> None:
         settings.uploads_dir / row["image_filename"],
         settings.videos_dir / row["video_filename"] if row["video_filename"] else None,
         settings.edits_dir / row["edited_filename"] if row["edited_filename"] else None,
+        settings.uploads_dir / row["scene_filename"] if row["scene_filename"] else None,
     ]
     for path in files:
         if path is not None:
@@ -530,31 +561,6 @@ def _validate_edit_quality(caps: ImageEditCapabilities, quality: str | None) -> 
 
 async def _save_image(image: UploadFile, job_id: str) -> str:
     """Check the upload's type, save it as uploads/<job_id>.<ext> and return that file name."""
-    extension = ALLOWED_IMAGE_TYPES.get(image.content_type or "")
-    if extension is None:
-        raise HTTPException(status.HTTP_415_UNSUPPORTED_MEDIA_TYPE, "Please upload a JPEG, PNG or WebP image.")
-    image_filename = f"{job_id}{extension}"
-    await _save_upload(image, settings.uploads_dir / image_filename)
+    image_filename = f"{job_id}{image_extension(image)}"
+    await save_upload(image, settings.uploads_dir / image_filename, settings.max_upload_mb)
     return image_filename
-
-
-async def _save_upload(upload: UploadFile, destination: Path) -> None:
-    """Stream the upload to disk in chunks, rejecting files that are too big."""
-    max_bytes = settings.max_upload_mb * 1024 * 1024
-    written = 0
-    try:
-        with destination.open("wb") as out:
-            while chunk := await upload.read(1024 * 1024):
-                written += len(chunk)
-                if written > max_bytes:
-                    raise HTTPException(
-                        status.HTTP_413_CONTENT_TOO_LARGE,
-                        f"Image is too large. The limit is {settings.max_upload_mb} MB.",
-                    )
-                out.write(chunk)
-    except HTTPException:
-        destination.unlink(missing_ok=True)
-        raise
-    if written == 0:
-        destination.unlink(missing_ok=True)
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "The uploaded image is empty.")

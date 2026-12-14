@@ -9,12 +9,15 @@ Flow:  POST /api/jobs (or /api/edits) -> job saved as "queued" -> client gets jo
 import logging
 import threading
 from collections.abc import Callable
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from . import db, media
 from .config import settings
 from .providers import GenerationOptions, ImageEditor, ProviderError, VideoProvider
 from .upscale import Upscaler
+
+if TYPE_CHECKING:  # replace.py imports this module for its route, so only import it for type hints
+    from .replace import CharacterReplacer
 
 log = logging.getLogger(__name__)
 
@@ -110,6 +113,37 @@ def _as_png(path) -> str:
         return path.name
     path.unlink(missing_ok=True)
     return png.name
+
+
+def run_replace_job(job_id: str, replacer: "CharacterReplacer") -> None:
+    """Replace character: the scene clip and the character photo were saved when the job was created."""
+    job = db.get_job(job_id)
+    if job is None:
+        log.error("Job %s vanished before it could run", job_id)
+        return
+
+    with _generation_lock:
+        db.update_job(job_id, status="running")
+        video_filename = f"{job_id}.mp4"
+        output = settings.videos_dir / video_filename
+        try:
+            replacer.replace(
+                settings.uploads_dir / job["scene_filename"],
+                settings.uploads_dir / job["image_filename"],
+                output,
+                job["replace_mode"],
+                int(job["duration_seconds"]),
+                job["quality"],
+            )
+            length = media.probe(output).duration
+        except Exception as exc:
+            output.unlink(missing_ok=True)
+            _record_failure(job_id, exc)
+            return
+        db.update_job(
+            job_id, status="done", video_filename=video_filename, progress=100, duration_seconds=round(length, 2)
+        )
+        log.info("Replace job %s done", job_id)
 
 
 # ---------------------------------------------------------------------------

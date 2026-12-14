@@ -170,8 +170,8 @@ def _first_image_path(gallery) -> Path | None:
     return Path(image)
 
 
-def _friendly_error(exc: Exception, what: str) -> ProviderError:
-    """Turn raw Space errors into messages a user can understand."""
+def _friendly_error(exc: Exception, what: str, fallback: str | None = None) -> ProviderError:
+    """Turn raw Space errors into messages a user can understand. `fallback` replaces the generic last one."""
     raw = str(exc)
     log.warning("Space call failed: %s", raw)  # the full detail goes to the server log only
     text = raw.lower()
@@ -187,4 +187,4 @@ def _friendly_error(exc: Exception, what: str) -> ProviderError:
         )
     if any(phrase in text for phrase in BUSY_PHRASES):
         return ProviderError("The AI service is busy right now. Please try again in a few minutes.")
-    return ProviderError(f"The AI service couldn't make this {what}. Please try a different image or prompt.")
+    return ProviderError(fallback or f"The AI service couldn't make this {what}. Please try a different image or prompt.")

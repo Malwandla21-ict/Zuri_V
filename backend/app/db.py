@@ -1,5 +1,5 @@
 """
-Job history stored in SQLite: a whole database in a single file (data/zuri.db).
+Job history and characters stored in SQLite: a whole database in a single file (data/zuri.db).
 
 SQLite ships with Python, needs no server and costs nothing, which makes it
 perfect here. Trade-off: on a free Hugging Face Space the disk is wiped on
@@ -36,6 +36,28 @@ CREATE TABLE IF NOT EXISTS jobs (
     updated_at      TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_jobs_created_at ON jobs (created_at DESC);
+
+-- See characters.py.
+CREATE TABLE IF NOT EXISTS characters (
+    id              TEXT PRIMARY KEY,
+    name            TEXT NOT NULL,
+    kind            TEXT NOT NULL,          -- original | person
+    trigger_word    TEXT NOT NULL UNIQUE,   -- calls the character in prompts once it's trained
+    consent         INTEGER NOT NULL DEFAULT 0, -- 1 = "this is me, or an adult who agreed"
+    main_photo_id   TEXT,                   -- empty = the first photo
+    created_at      TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS character_photos (
+    id              TEXT PRIMARY KEY,
+    character_id    TEXT NOT NULL,
+    filename        TEXT NOT NULL,
+    shot            TEXT NOT NULL,          -- a shot id from characters.py
+    note            TEXT NOT NULL DEFAULT '', -- clothes, place, light: goes into the caption
+    width           INTEGER NOT NULL,
+    height          INTEGER NOT NULL,
+    created_at      TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_character_photos ON character_photos (character_id, created_at);
 """
 
 # Columns added after the first release. A database created by an older version
@@ -53,12 +75,16 @@ ADDED_COLUMNS = {
     # When the user deleted it. The row stays (without its files) so spending totals stay right.
     "deleted_at": "TEXT",
     # Made from another job's result: upscale | smooth | extend, and which job it came from.
+    # Also "replace" (Replace character), which has no parent: it's made from a scene video.
     "action": "TEXT",
     "parent_id": "TEXT",
+    # Replace character: the scene clip (in uploads/) and swap | motion. image_filename is the character photo.
+    "scene_filename": "TEXT",
+    "replace_mode": "TEXT",
 }
 
 
-def _now() -> str:
+def now() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
@@ -90,7 +116,7 @@ def init_db() -> None:
             "UPDATE jobs SET status = 'failed', error_code = 'internal_error', "
             "error_message = 'The server restarted before this job finished. Please try again.', "
             "updated_at = ? WHERE status IN ('queued', 'running')",
-            (_now(),),
+            (now(),),
         )
 
 
@@ -105,14 +131,20 @@ def create_job(
     kind: str = "video",
     action: str | None = None,
     parent_id: str | None = None,
+    scene_filename: str | None = None,
+    replace_mode: str | None = None,
 ) -> dict[str, Any]:
     job_id = job_id or uuid.uuid4().hex
-    now = _now()
+    created = now()
     with connect() as conn:
         conn.execute(
-            "INSERT INTO jobs (id, status, kind, prompt, provider, image_filename, duration_seconds, seed, "
-            "quality, action, parent_id, created_at, updated_at) VALUES (?, 'queued', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-            (job_id, kind, prompt, provider, image_filename, duration_seconds, seed, quality, action, parent_id, now, now),
+            "INSERT INTO jobs (id, status, kind, prompt, provider, image_filename, duration_seconds, seed, quality, "
+            "action, parent_id, scene_filename, replace_mode, created_at, updated_at) "
+            "VALUES (?, 'queued', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (
+                job_id, kind, prompt, provider, image_filename, duration_seconds, seed, quality,
+                action, parent_id, scene_filename, replace_mode, created, created,
+            ),
         )
     return get_job(job_id)  # type: ignore[return-value]
 
@@ -126,7 +158,7 @@ def update_job(job_id: str, **fields: Any) -> None:
     unknown = set(fields) - allowed
     if unknown:
         raise ValueError(f"Unknown job fields: {unknown}")
-    fields["updated_at"] = _now()
+    fields["updated_at"] = now()
     assignments = ", ".join(f"{name} = ?" for name in fields)
     with connect() as conn:
         conn.execute(f"UPDATE jobs SET {assignments} WHERE id = ?", (*fields.values(), job_id))
@@ -169,4 +201,4 @@ def list_jobs(
 
 
 def mark_deleted(job_id: str) -> None:
-    update_job(job_id, deleted_at=_now())
+    update_job(job_id, deleted_at=now())

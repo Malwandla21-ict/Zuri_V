@@ -10,7 +10,9 @@ backend/
 ├── app/
 │   ├── main.py          routes, CORS, static files
 │   ├── jobs.py          background job runner (one generation at a time)
-│   ├── db.py            SQLite job history
+│   ├── characters.py    characters: training photos by shot, captions, ZIP download
+│   ├── uploads.py       checks and saves uploaded images
+│   ├── db.py            SQLite job history and characters
 │   ├── schemas.py       response shapes (shown on /docs)
 │   ├── config.py        settings from environment variables
 │   ├── assets/          sample video for the mock provider
@@ -25,7 +27,7 @@ backend/
 ├── space/README.md      the Space's README (config header for Hugging Face)
 ├── Dockerfile           container the Space builds and runs
 ├── tests/               pytest suite (runs on the mock provider)
-└── data/                created at runtime: zuri.db, uploads/, videos/, edits/ (git-ignored)
+└── data/                created at runtime: zuri.db, uploads/, videos/, edits/, characters/ (git-ignored)
 ```
 
 ## API
@@ -42,11 +44,19 @@ backend/
 | POST   | `/api/jobs/{id}/upscale` | bigger, sharper copy of a finished image or video (videos up to ~5 s) → `202 {job_id}` |
 | POST   | `/api/jobs/{id}/smooth`  | double the frame rate (up to 60 fps), on this server → `202 {job_id}` |
 | POST   | `/api/jobs/{id}/extend`  | JSON `{prompt, duration_seconds?}`: next clip from the last frame, joined on → `202 {job_id}` |
+| POST   | `/api/replacements` | Replace character: multipart `video` (MP4/MOV/WebM), `image` (ONE character photo), `duration_seconds` (2–20), optional `start_seconds`, `mode` (`swap`\|`motion`), `quality` (`low`\|`medium`), `character_id` or `consent=true` → `202 {job_id}`. Only the chosen seconds are kept; the GPU quota is checked first |
+| GET    | `/api/characters` | `{shots, characters}`: the shot list, and every character with its photos |
+| POST   | `/api/characters` | JSON `{name, kind, consent}`, `kind` = `original`\|`person` (a person needs `consent: true`) |
+| PATCH, DELETE | `/api/characters/{id}` | rename or set `main_photo_id`; delete it with its photos |
+| POST   | `/api/characters/{id}/photos` | multipart `image`, `shot`, optional `note`; the photo is turned upright, shrunk to 2048 px and loses its metadata |
+| PATCH, DELETE | `/api/characters/{id}/photos/{photo_id}` | change its `shot` or `note`; delete it |
+| GET    | `/api/characters/{id}/training-set` | ZIP of the photos with a caption `.txt` each |
 | GET    | `/api/usage`      | per provider: free GPU quota left (`hf_space`), spending today/this month and credit left (`xai`) |
 | GET    | `/api/health`     | `{status, provider, providers: [{id, label, capabilities, image_edit}]}` |
 | GET    | `/media/videos/…` | generated videos (static files)                        |
 | GET    | `/media/uploads/…`| uploaded images (static files)                         |
 | GET    | `/media/edits/…`  | edited images (static files)                           |
+| GET    | `/media/characters/…` | character photos (static files)                    |
 
 `providers` lists every AI service on offer (the default, `provider`, first); the UI shows them
 in its Model menu. Each one's `capabilities` says what it supports (length range, seed, audio,

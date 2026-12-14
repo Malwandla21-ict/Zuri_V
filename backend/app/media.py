@@ -82,6 +82,24 @@ def to_png(source: Path, destination: Path) -> None:
     _run("-i", source, "-frames:v", 1, destination)
 
 
+def clean_photo(source: Path, destination: Path, max_side: int = 2048) -> tuple[int, int]:
+    """
+    Re-save a photo upright, at most `max_side` pixels, and without its metadata
+    (phones store the place and time in there). Returns its (width, height).
+    """
+    fit = f"scale='min({max_side},iw)':'min({max_side},ih)':force_original_aspect_ratio=decrease"
+    quality = [] if destination.suffix == ".png" else ["-q:v", 2, "-pix_fmt", "yuvj444p"]
+    _run("-i", source, "-map_metadata", -1, "-vf", fit, "-frames:v", 1, *quality, destination)
+    details = subprocess.run(
+        [_ffmpeg_exe(), "-hide_banner", "-i", str(destination)],
+        capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60,
+    ).stderr
+    size = re.search(r"Video: .*?, (\d{1,5})x(\d{1,5})", details)
+    if not size:
+        raise ProviderError("Couldn't read this image.")
+    return int(size.group(1)), int(size.group(2))
+
+
 def last_frame(video: Path, destination: Path) -> None:
     """Save the video's last frame as an image: the starting photo for the next clip."""
     # Start 1 s before the end and keep overwriting the same file: what's left is the final frame.
@@ -148,6 +166,26 @@ def copy_audio(video: Path, audio_source: Path, destination: Path) -> None:
         "-i", video, "-i", audio_source,
         "-map", "0:v", "-map", "1:a",
         "-c:v", "copy", "-c:a", "aac", "-b:a", "160k", "-shortest",
+        destination,
+    )
+
+
+def cut_scene(source: Path, destination: Path, start: float, seconds: float, max_side: int = 1280) -> None:
+    """
+    Keep `seconds` of a video from `start`, at most `max_side` pixels and 30 frames a second
+    (what Wan Animate works at anyway), with its sound. A smaller clip uploads to the
+    AI service much faster, and it's what gets shown and reused later.
+    """
+    fit = (
+        f"scale='min({max_side},iw)':'min({max_side},ih)':force_original_aspect_ratio=decrease,"
+        "scale=trunc(iw/2)*2:trunc(ih/2)*2,setsar=1,fps=30"
+    )
+    _run(
+        "-ss", f"{start:.3f}", "-i", source, "-t", f"{seconds:.3f}",
+        "-map", "0:v:0", "-map", "0:a:0?", "-map_metadata", -1,
+        "-vf", fit,
+        *_H264,
+        "-c:a", "aac", "-b:a", "160k",
         destination,
     )
 

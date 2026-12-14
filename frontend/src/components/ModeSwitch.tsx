@@ -1,22 +1,31 @@
+/** The modes that pick a model from the Model menu. */
 export type Mode = 'video' | 'edit'
+/** Every tab of the form: the model modes plus Replace character. */
+export type FormMode = Mode | 'replace'
 
-const MODES: { id: Mode; label: string }[] = [
+const MODES: { id: FormMode; label: string }[] = [
   { id: 'video', label: 'Animate' },
   { id: 'edit', label: 'Edit image' },
+  { id: 'replace', label: 'Replace' },
 ]
 
 interface Props {
-  mode: Mode
-  onChange: (mode: Mode) => void
+  mode: FormMode
+  /** The modes on offer (Edit and Replace depend on what's set up). */
+  available: FormMode[]
+  onChange: (mode: FormMode) => void
   disabled?: boolean
 }
 
-/** Two-way switch at the top of the form: make a video, or edit the photo. Real radios, so arrow keys work. */
-export function ModeSwitch({ mode, onChange, disabled }: Props) {
+/** Switch at the top of the form: make a video, edit the photo, or replace a character. Real radios, so arrow keys work. */
+export function ModeSwitch({ mode, available, onChange, disabled }: Props) {
+  const modes = MODES.filter((option) => available.includes(option.id))
   return (
-    <fieldset className="grid grid-cols-2 gap-1 rounded-box border border-line bg-paper-2 p-1">
+    <fieldset
+      className={`grid gap-1 rounded-box border border-line bg-paper-2 p-1 ${modes.length === 3 ? 'grid-cols-3' : 'grid-cols-2'}`}
+    >
       <legend className="sr-only">What to make</legend>
-      {MODES.map((option) => {
+      {modes.map((option) => {
         const checked = option.id === mode
         return (
           <label

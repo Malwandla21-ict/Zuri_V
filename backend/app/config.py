@@ -36,11 +36,14 @@ class Settings:
     xai_team_id: str | None
     upscaler: str  # UPSCALER: seedvr2 | mock | none; empty = SeedVR2 with an HF token, else the mock
     hf_upscale_space_id: str
+    replacer: str  # REPLACER: wan_animate | mock | none; empty = Wan Animate with an HF token, else the mock
+    hf_animate_space_id: str
     cors_origins: list[str]
     cors_origin_regex: str | None
     data_dir: Path
     mock_delay_seconds: float
     max_upload_mb: int
+    max_video_upload_mb: int  # scene videos for Replace character (only the chosen seconds are kept)
 
     @property
     def db_path(self) -> Path:
@@ -58,6 +61,10 @@ class Settings:
     def edits_dir(self) -> Path:
         return self.data_dir / "edits"
 
+    @property
+    def characters_dir(self) -> Path:
+        return self.data_dir / "characters"
+
 
 def load_settings() -> Settings:
     return Settings(
@@ -71,11 +78,14 @@ def load_settings() -> Settings:
         xai_team_id=os.getenv("XAI_TEAM_ID") or None,
         upscaler=os.getenv("UPSCALER", "").strip().lower(),
         hf_upscale_space_id=os.getenv("HF_UPSCALE_SPACE_ID") or "ByteDance-Seed/SeedVR2-3B",
+        replacer=os.getenv("REPLACER", "").strip().lower(),
+        hf_animate_space_id=os.getenv("HF_ANIMATE_SPACE_ID") or "alexnasa/Wan2.2-Animate-ZEROGPU",
         cors_origins=_csv(os.getenv("CORS_ORIGINS", "http://localhost:5173")),
         cors_origin_regex=os.getenv("CORS_ORIGIN_REGEX") or None,
         data_dir=Path(os.getenv("DATA_DIR") or BACKEND_DIR / "data"),
         mock_delay_seconds=float(os.getenv("MOCK_DELAY_SECONDS", "8")),
         max_upload_mb=int(os.getenv("MAX_UPLOAD_MB", "10")),
+        max_video_upload_mb=int(os.getenv("MAX_VIDEO_UPLOAD_MB", "100")),
     )
 
 

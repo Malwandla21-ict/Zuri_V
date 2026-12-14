@@ -11,7 +11,8 @@ from .providers import Capabilities, ImageEditor, ProviderEntry
 
 JobStatus = Literal["queued", "running", "done", "failed"]
 JobKind = Literal["video", "image"]
-JobAction = Literal["upscale", "smooth", "extend"]
+# upscale, smooth and extend are made from another job; replace (Replace character) from a scene video.
+JobAction = Literal["upscale", "smooth", "extend", "replace"]
 
 
 class JobOut(BaseModel):
@@ -36,6 +37,9 @@ class JobOut(BaseModel):
     image_url: str
     video_url: str | None = None
     edited_image_url: str | None = None
+    # Replace character only: the scene clip it started from, and swap | motion.
+    scene_video_url: str | None = None
+    replace_mode: Literal["swap", "motion"] | None = None
     created_at: str
     updated_at: str
 
@@ -61,6 +65,8 @@ class JobOut(BaseModel):
             image_url=f"/media/uploads/{row['image_filename']}",
             video_url=f"/media/videos/{row['video_filename']}" if row["video_filename"] else None,
             edited_image_url=f"/media/edits/{row['edited_filename']}" if row["edited_filename"] else None,
+            scene_video_url=f"/media/uploads/{row['scene_filename']}" if row["scene_filename"] else None,
+            replace_mode=row["replace_mode"],
             created_at=row["created_at"],
             updated_at=row["updated_at"],
         )
@@ -201,13 +207,34 @@ class UpscalerOut(BaseModel):
     video_size: str
 
 
+class ReplaceQualityOut(BaseModel):
+    id: str
+    label: str
+    size: str  # for a landscape clip; portrait clips come out the same size turned upright
+
+
+class ReplacerOut(BaseModel):
+    """Replace character: what the service accepts and what a run costs."""
+
+    label: str
+    cost_basis: Literal["free", "gpu_quota"]
+    min_seconds: int
+    max_seconds: int
+    default_seconds: int
+    qualities: list[ReplaceQualityOut]
+    # GPU quota one run needs, per quality id: item 0 is min_seconds long, item 1 a second longer...
+    gpu_seconds: dict[str, list[int | None]] | None
+    max_upload_mb: int  # the scene video; only the chosen seconds are kept
+
+
 class ToolsOut(BaseModel):
-    """Things you can do to a finished result."""
+    """Things you can do to a finished result, and Replace character."""
 
     upscale: UpscalerOut | None  # null when no upscaler is set up
     smooth: bool
     extend: bool
     max_extended_seconds: float  # an extended video can't grow past this
+    replace: ReplacerOut | None = None  # null when Replace character isn't set up
 
 
 class Health(BaseModel):
