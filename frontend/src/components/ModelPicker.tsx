@@ -59,6 +59,7 @@ function modelSummary(provider: Provider, mode: Mode): string {
   const prices = caps.qualities.map((q) => q.usd_per_second).filter((p): p is number => p !== null)
   let cost = 'Free · returns a sample clip'
   if (caps.cost_basis === 'usd' && prices.length) cost = `From $${Math.min(...prices).toFixed(2)}/s`
+  else if (caps.cost_basis === 'usd') cost = 'Your rented GPU · billed by the hour'
   else if (caps.cost_basis === 'gpu_quota') cost = 'Free daily GPU quota'
   return [cost, `up to ${formatSeconds(caps.max_duration)}`, caps.has_audio ? 'with sound' : null].filter(Boolean).join(' · ')
 }

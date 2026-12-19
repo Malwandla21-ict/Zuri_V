@@ -43,7 +43,13 @@ class Settings:
     data_dir: Path
     mock_delay_seconds: float
     max_upload_mb: int
-    max_video_upload_mb: int  # scene videos for Replace character (only the chosen seconds are kept)
+    max_video_upload_mb: int  # videos for Replace and Upscale (only the chosen seconds are kept)
+    # Your own rented GPU (MiniMax H3 through ComfyUI on Runpod). Off without RUNPOD_API_KEY.
+    runpod_api_key: str | None
+    runpod_gpu: str  # Runpod's GPU type id
+    runpod_data_centers: list[str]  # where pods may run (H3's licence excludes the US, EU, UK and South Korea)
+    gpu_idle_minutes: float  # delete the GPU after this long with nothing to do
+    gpu_max_hours: float  # ...and after this long in total, however busy
 
     @property
     def db_path(self) -> Path:
@@ -85,7 +91,12 @@ def load_settings() -> Settings:
         data_dir=Path(os.getenv("DATA_DIR") or BACKEND_DIR / "data"),
         mock_delay_seconds=float(os.getenv("MOCK_DELAY_SECONDS", "8")),
         max_upload_mb=int(os.getenv("MAX_UPLOAD_MB", "10")),
-        max_video_upload_mb=int(os.getenv("MAX_VIDEO_UPLOAD_MB", "100")),
+        max_video_upload_mb=int(os.getenv("MAX_VIDEO_UPLOAD_MB", "2048")),
+        runpod_api_key=os.getenv("RUNPOD_API_KEY") or None,
+        runpod_gpu=os.getenv("RUNPOD_GPU") or "NVIDIA RTX PRO 6000 Blackwell Server Edition",
+        runpod_data_centers=_csv(os.getenv("RUNPOD_DATA_CENTERS", "EUR-IS-1,EUR-IS-2,CA-MTL-3,OC-AU-1")),
+        gpu_idle_minutes=float(os.getenv("GPU_IDLE_MINUTES", "15")),
+        gpu_max_hours=float(os.getenv("GPU_MAX_HOURS", "3")),
     )
 
 

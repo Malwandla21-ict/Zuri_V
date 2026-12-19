@@ -25,7 +25,7 @@ async def save_upload(upload: UploadFile, destination: Path, max_mb: int) -> Non
                 written += len(chunk)
                 if written > max_bytes:
                     raise HTTPException(
-                        status.HTTP_413_CONTENT_TOO_LARGE, f"Image is too large. The limit is {max_mb} MB."
+                        status.HTTP_413_CONTENT_TOO_LARGE, f"The file is too large. The limit is {max_mb} MB."
                     )
                 out.write(chunk)
     except HTTPException:
@@ -33,4 +33,4 @@ async def save_upload(upload: UploadFile, destination: Path, max_mb: int) -> Non
         raise
     if written == 0:
         destination.unlink(missing_ok=True)
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "The uploaded image is empty.")
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "The uploaded file is empty.")

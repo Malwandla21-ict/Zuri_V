@@ -15,6 +15,7 @@ import { card, cardHeading, primaryButton, secondaryButton } from '../lib/ui'
 import { FieldError } from './FieldError'
 import { AlertCircleIcon, CheckIcon, ChevronIcon, DownloadIcon, PencilIcon, TrashIcon } from './icons'
 import { ShotSection } from './ShotSection'
+import { CharacterVideoPanel, type CharacterVideoProps } from './CharacterVideoPanel'
 import { TipsPanel } from './TipsPanel'
 
 interface Props {
@@ -25,6 +26,10 @@ interface Props {
   onMakeShot: (character: Character, photo: CharacterPhoto, shot: Shot) => Promise<void>
   /** Open Replace character with this photo; null when Replace character isn't set up. */
   onUseInReplace: ((character: Character, photo: CharacterPhoto) => void) | null
+  /** Put a photo into the video form (any video model, e.g. H3 on your GPU). */
+  onMakeVideo: (character: Character, photo: CharacterPhoto) => Promise<void>
+  /** Reference to Video with H3; null when there's no GPU set up. */
+  characterVideo: ((character: Character) => CharacterVideoProps) | null
 }
 
 const button = `${secondaryButton} h-9 pointer-coarse:h-11`
@@ -41,6 +46,10 @@ const PHOTO_TIPS = [
 /** Answers "do I need a character sheet?": what each part of Zuri does with these photos. */
 const USES: Tip[] = [
   {
+    title: 'Make a video',
+    text: 'puts the main picture into New video. Pick the model, write what happens, press Generate. Use the same character photo every time and the person stays recognisable.',
+  },
+  {
     title: 'Replace character uses ONE photo,',
     text: 'the best Full body one. No character sheet needed: a single clear person works best, and a grid of views would be copied as it is.',
   },
@@ -55,7 +64,7 @@ const USES: Tip[] = [
 ]
 
 /** One character: its progress, its photos by shot, and the training set download. */
-export function CharacterDetail({ character, shots, onChange, onDeleted, onMakeShot, onUseInReplace }: Props) {
+export function CharacterDetail({ character, shots, onChange, onDeleted, onMakeShot, onUseInReplace, onMakeVideo, characterVideo }: Props) {
   const [panel, setPanel] = useState<'none' | 'rename' | 'delete'>('none')
   const [name, setName] = useState(character.name)
   // What's running now: "character" (rename, delete) or the id of the shot being filled.
@@ -207,12 +216,28 @@ export function CharacterDetail({ character, shots, onChange, onDeleted, onMakeS
         </div>
 
         {character.photos.length > 0 && (
-          <a href={trainingSetUrl(character.id)} className={`${primaryButton} h-11 px-[18px] text-[15px] sm:self-start`}>
-            <DownloadIcon size={18} />
-            Download training set
-          </a>
+          <div className="flex flex-col gap-2 sm:flex-row">
+            {main && (
+              <button
+                type="button"
+                disabled={busy !== null}
+                onClick={() => run('character', () => onMakeVideo(character, main))}
+                className={`${primaryButton} h-11 px-[18px] text-[15px] disabled:opacity-60`}
+              >
+                Make a video
+              </button>
+            )}
+            <a href={trainingSetUrl(character.id)} className={`${secondaryButton} h-11 px-[18px] text-[15px]`}>
+              <DownloadIcon size={18} />
+              Download training set
+            </a>
+          </div>
         )}
       </div>
+
+      {characterVideo && character.photos.length > 0 && (
+        <CharacterVideoPanel key={character.id} {...characterVideo(character)} photoCount={character.photos.length} />
+      )}
 
       {onUseInReplace && <ReplaceReadiness character={character} shots={shots} onUse={onUseInReplace} />}
 

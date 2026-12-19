@@ -15,6 +15,7 @@ os.environ["MAX_UPLOAD_MB"] = "1"
 # Ignore any real keys in the repo's .env, so tests only ever offer the mock provider.
 os.environ["HF_TOKEN"] = ""
 os.environ["XAI_API_KEY"] = ""
+os.environ["RUNPOD_API_KEY"] = ""
 os.environ["PROVIDERS"] = ""
 
 import pytest  # noqa: E402

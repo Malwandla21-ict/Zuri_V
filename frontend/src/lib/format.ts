@@ -20,6 +20,9 @@ export function formatSeconds(seconds: number): string {
 }
 
 /** 2_200_000 → "2.1 MB", 340_000 → "332 KB" */
+/** Video files the server takes (Replace character, Upscale). */
+export const VIDEO_TYPES = ['video/mp4', 'video/quicktime', 'video/webm', 'video/x-matroska']
+
 export function formatBytes(bytes: number): string {
   const kb = bytes / 1024
   if (kb < 1024) return `${Math.max(1, Math.round(kb))} KB`

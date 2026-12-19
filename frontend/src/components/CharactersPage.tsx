@@ -11,6 +11,7 @@ import {
 import { errorMessage, mainPhoto, setProgress } from '../lib/characters'
 import { card, cardHeading, primaryButton, secondaryButton } from '../lib/ui'
 import { CharacterDetail } from './CharacterDetail'
+import type { CharacterVideoProps } from './CharacterVideoPanel'
 import { FieldError } from './FieldError'
 import { GhostMark, Spinner } from './icons'
 
@@ -19,10 +20,12 @@ interface Props {
   onMakeShot: (character: Character, photo: CharacterPhoto, shot: Shot) => Promise<void>
   /** Open Replace character with this photo; null when Replace character isn't set up. */
   onUseInReplace: ((character: Character, photo: CharacterPhoto) => void) | null
+  onMakeVideo: (character: Character, photo: CharacterPhoto) => Promise<void>
+  characterVideo: ((character: Character) => CharacterVideoProps) | null
 }
 
 /** Characters: pick or add one on the left, its training photos on the right. */
-export function CharactersPage({ onMakeShot, onUseInReplace }: Props) {
+export function CharactersPage({ onMakeShot, onUseInReplace, onMakeVideo, characterVideo }: Props) {
   const [characters, setCharacters] = useState<Character[] | null>(null)
   const [shots, setShots] = useState<Shot[]>([])
   const [selectedId, setSelectedId] = useState<string | null>(null)
@@ -126,6 +129,8 @@ export function CharactersPage({ onMakeShot, onUseInReplace }: Props) {
           onDeleted={() => setCharacters((current) => current?.filter((c) => c.id !== selected.id) ?? null)}
           onMakeShot={onMakeShot}
           onUseInReplace={onUseInReplace}
+          onMakeVideo={onMakeVideo}
+          characterVideo={characterVideo}
         />
       ) : (
         characters && (

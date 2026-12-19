@@ -171,8 +171,9 @@ function UpscalePanel({
     problem = `Needs ${need} s of free GPU time and ${Math.floor(gpuLeft!)} s are left today. It refills about a day after you first used it.`
   }
 
-  const cost =
-    need !== null
+  const cost = upscale.uses_gpu
+    ? 'Runs on your GPU, which must be on: about 1-3 minutes for a short clip.'
+    : need !== null
       ? `Uses ${need} s of free GPU time${gpuLeft !== null ? ` (${Math.floor(gpuLeft)} s left today)` : ''}.`
       : 'Free.'
 

@@ -56,7 +56,7 @@ class ReplaceQuality(BaseModel):
 class CharacterReplacer(ABC):
     name: str  # stored as the job's provider
     label: str
-    cost_basis: Literal["free", "gpu_quota"]
+    cost_basis: Literal["free", "gpu_quota", "usd"]
     min_seconds: int = 2
     max_seconds: int = 20
     default_seconds: int = 3
@@ -167,15 +167,25 @@ class MockReplacer(CharacterReplacer):
 
 
 def create_replacer(settings: Settings) -> CharacterReplacer | None:
-    """REPLACER=wan_animate|mock|none. By default: Wan Animate when there's a Hugging Face token, else the mock."""
-    choice = settings.replacer or ("wan_animate" if settings.hf_token else "mock")
+    """
+    REPLACER=gpu|wan_animate|mock|none. By default: H3 Character Swap on your rented GPU when
+    there's a Runpod key, else Wan Animate when there's a Hugging Face token, else the mock.
+    """
+    choice = settings.replacer or ("gpu" if settings.runpod_api_key else "wan_animate" if settings.hf_token else "mock")
+    if choice == "gpu":
+        from .gpu import get_gpu_manager
+        from .gpu_replace import GpuReplacer
+
+        if not settings.runpod_api_key:
+            raise ValueError("REPLACER=gpu needs RUNPOD_API_KEY.")
+        return GpuReplacer(get_gpu_manager(settings))
     if choice == "wan_animate":
         return WanAnimateReplacer(settings.hf_token, settings.hf_animate_space_id)
     if choice == "mock":
         return MockReplacer(settings.mock_delay_seconds)
     if choice == "none":
         return None
-    raise ValueError(f"Unknown REPLACER '{choice}'. Use wan_animate, mock or none.")
+    raise ValueError(f"Unknown REPLACER '{choice}'. Use gpu, wan_animate, mock or none.")
 
 
 # ---------------------------------------------------------------------------
@@ -225,6 +235,11 @@ async def create_replacement(
     photo_extension = image_extension(image)
 
     _check_gpu_quota(replacer, duration_seconds, option.id)
+    if getattr(replacer, "gpu", None) is not None:  # your own GPU must be on and ready
+        try:
+            replacer.gpu.target()
+        except ProviderError as exc:
+            raise HTTPException(status.HTTP_409_CONFLICT, str(exc)) from exc
 
     job_id = uuid.uuid4().hex
     upload = settings.uploads_dir / f"{job_id}.upload{video_extension}"

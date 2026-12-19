@@ -12,6 +12,10 @@ import { ModeSwitch, type FormMode, type Mode } from './components/ModeSwitch'
 import { ReplaceForm, type ReplacePreset } from './components/ReplaceForm'
 import { TipsPanel } from './components/TipsPanel'
 import { UsageNote } from './components/UsageNote'
+import { GpuCard } from './components/GpuCard'
+import { TakesPicker } from './components/TakesPicker'
+import { UpscaleForm } from './components/UpscaleForm'
+import { useGpu } from './hooks/useGpu'
 import { EditSettingsPanel, SettingsPanel } from './components/SettingsPanel'
 import { useJobPolling } from './hooks/useJobPolling'
 import { openPage, usePage } from './hooks/usePage'
@@ -22,6 +26,9 @@ import {
   deleteJob,
   deleteJobs,
   fetchCharacterPhoto,
+  createCharacterVideos,
+  createUpscale,
+  type CharacterVideoSettings,
   fetchResultFile,
   fetchSceneFile,
   fetchSourceFile,
@@ -40,14 +47,17 @@ import {
   type Provider,
   type ProviderUsage,
   type Shot,
+  type UploadProgress,
 } from './lib/api'
 import { EDIT_GPU_SECONDS, estimateGpuSeconds } from './lib/estimate'
-import { ANIMATE_TIPS, EDIT_TIPS } from './lib/guides'
+import { ANIMATE_TIPS, EDIT_TIPS, H3_PROMPT_TEMPLATE, H3_TIPS } from './lib/guides'
+import { CopyTemplateButton } from './components/CopyTemplateButton'
 import { modelLabel } from './lib/models'
 import { card, cardHeading, dangerSecondaryButton } from './lib/ui'
 
 const MAX_PROMPT_LENGTH = 500
-const PROMPT_WARN_LENGTH = 450
+// MiniMax H3's structured prompts are long; the backend allows these for H3 only.
+const H3_MAX_PROMPT_LENGTH = 2000
 const MAX_SEED = 2147483647
 const MIN_SIDE_PIXELS = 8 // xAI needs each side to be at least 8 px...
 
@@ -133,10 +143,15 @@ export default function App() {
   const [duration, setDuration] = useState(2)
   const [quality, setQuality] = useState<string | null>(null)
   const [seed, setSeed] = useState('')
+  const [takes, setTakes] = useState(1) // H3: several versions in one press, each with its own seed
   const [editQuality, setEditQuality] = useState<string | null>(null)
   const [editSeed, setEditSeed] = useState('')
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [submitting, setSubmitting] = useState(false)
+  // A video being sent to the server (Replace, Upscale): how far along, to show a progress bar.
+  const [uploadProgress, setUploadProgress] = useState<{ sent: number; total: number } | null>(null)
+  const [upscaleUpload, setUpscaleUpload] = useState<File | null>(null)
+  const trackUpload: UploadProgress = useCallback((sent, total) => setUploadProgress({ sent, total }), [])
   const [formError, setFormError] = useState<string | null>(null)
 
   // Server
@@ -170,6 +185,7 @@ export default function App() {
   const resultRef = useRef<HTMLElement>(null)
   const defaultsApplied = useRef(false)
 
+  const resumed = useRef(false)
   const loadHistory = useCallback(() => {
     const request = ++historyRequest.current
     return listJobs(historyFilterRef.current)
@@ -177,12 +193,39 @@ export default function App() {
         if (request !== historyRequest.current) return
         setHistory(jobs)
         setHistoryHasMore(jobs.length === HISTORY_PAGE_SIZE)
+        // The first load after opening (or reloading) the page: follow a job that's still running.
+        if (!resumed.current) {
+          resumed.current = true
+          const running = jobs.find((job) => job.status === 'queued' || job.status === 'running')
+          if (running) setActiveJobId((current) => current ?? running.id)
+        }
         setOffline(false)
       })
       .catch(() => setOffline(true))
       .finally(() => {
         if (request === historyRequest.current) setHistoryLoading(false)
       })
+  }, [])
+
+  /**
+   * Live refresh: re-read the newest page and merge it in. Jobs already shown get their latest
+   * status and progress, new ones (another take, or one started from your phone) appear on top,
+   * and pages loaded with "Load more" stay.
+   */
+  const refreshHistory = useCallback(() => {
+    const request = historyRequest.current
+    return listJobs(historyFilterRef.current)
+      .then((fresh) => {
+        if (request !== historyRequest.current) return // a full reload or a filter change is under way
+        setHistory((current) => {
+          const byId = new Map(fresh.map((job) => [job.id, job]))
+          const known = new Set(current.map((job) => job.id))
+          const added = fresh.filter((job) => !known.has(job.id))
+          return [...added, ...current.map((job) => byId.get(job.id) ?? job)]
+        })
+        setOffline(false)
+      })
+      .catch(() => {})
   }, [])
 
   const changeHistoryFilter = useCallback(
@@ -272,8 +315,20 @@ export default function App() {
   // Replace character has its own form; the result card and history are shared.
   const replacer = health?.tools.replace ?? null
   const replacing = mode === 'replace' && !!replacer
-  const availableModes: FormMode[] = ['video', ...(editCaps ? (['edit'] as const) : []), ...(replacer ? (['replace'] as const) : [])]
+  const upscaleOnGpu = health?.tools?.upscale?.uses_gpu === true
+  const upscaling = mode === 'upscale' && upscaleOnGpu
+  const availableModes: FormMode[] = [
+    'video',
+    ...(editCaps ? (['edit'] as const) : []),
+    ...(replacer ? (['replace'] as const) : []),
+    ...(upscaleOnGpu ? (['upscale'] as const) : []),
+  ]
   const activeProvider = activeMode === 'edit' ? editProvider : videoProvider
+  // MiniMax H3 runs on your own rented GPU, which must be started first.
+  const gpu = useGpu(!!health?.providers.some((p) => p.id === 'h3'))
+  const usesGpu = activeMode === 'video' && activeProvider?.id === 'h3'
+  const gpuNotReady = usesGpu && gpu.status?.state !== 'ready'
+  const maxPrompt = usesGpu ? H3_MAX_PROMPT_LENGTH : MAX_PROMPT_LENGTH
   const modelChoices = providersFor(health, activeMode)
   const copy = COPY[activeMode]
   const prompt = prompts[activeMode]
@@ -284,6 +339,34 @@ export default function App() {
   const jobInFlight =
     activeJobId !== null && (polledJob === null || polledJob.status === 'queued' || polledJob.status === 'running')
   const generating = submitting || jobInFlight
+
+  // Leaving or reloading mid-upload cancels it: ask first.
+  useEffect(() => {
+    if (!submitting) return
+    const warn = (event: BeforeUnloadEvent) => {
+      event.preventDefault()
+      event.returnValue = ''
+    }
+    window.addEventListener('beforeunload', warn)
+    return () => window.removeEventListener('beforeunload', warn)
+  }, [submitting])
+
+  // Keep History live: every 3 s while any job in it is waiting or running (other takes, a job
+  // from your phone), otherwise every 20 s, and right away when you come back to the tab.
+  const historyBusy = history.some((job) => job.status === 'queued' || job.status === 'running')
+  useEffect(() => {
+    const refresh = () => {
+      if (document.visibilityState === 'visible') refreshHistory()
+    }
+    const timer = setInterval(refresh, historyBusy ? 3000 : 20000)
+    window.addEventListener('focus', refresh)
+    document.addEventListener('visibilitychange', refresh)
+    return () => {
+      clearInterval(timer)
+      window.removeEventListener('focus', refresh)
+      document.removeEventListener('visibilitychange', refresh)
+    }
+  }, [historyBusy, refreshHistory])
 
   // Show live progress for the active job in history too (once it's finished, the history has the latest).
   const historyView =
@@ -350,13 +433,19 @@ export default function App() {
     setPickedJob(null)
     revealResult()
     try {
-      const { job_id } = await createJob(image.file, prompt.trim(), {
-        provider: videoProvider.id,
-        durationSeconds: duration,
-        seed: seedNumber,
-        quality,
-      })
-      setActiveJobId(job_id)
+      // Several takes queue on the GPU one after another; a fixed seed makes one exact take.
+      const count = usesGpu && seedNumber === null ? takes : 1
+      let firstJob: string | null = null
+      for (let take = 0; take < count; take++) {
+        const { job_id } = await createJob(image.file, prompt.trim(), {
+          provider: videoProvider.id,
+          durationSeconds: duration,
+          seed: seedNumber,
+          quality,
+        })
+        firstJob ??= job_id
+      }
+      setActiveJobId(firstJob)
       loadHistory()
     } catch (error) {
       setFormError(error instanceof ApiError ? error.message : 'Something went wrong. Try again.')
@@ -397,15 +486,39 @@ export default function App() {
     }
   }
 
-  /** Replace character's form starts its job here, so the Result card follows it like any other. */
-  async function runReplacement(upload: File, start: () => Promise<JobCreated>): Promise<string | null> {
+  /** The Upscale tab starts its job here, so the Result card follows it like any other. */
+  async function runUpscale(upload: File, start: (onProgress: UploadProgress) => Promise<JobCreated>): Promise<string | null> {
     if (generating) return 'Wait for the current job to finish first.'
     setSubmitting(true)
-    setReplaceUpload(upload)
+    setUpscaleUpload(upload)
+    setUploadProgress(null)
     setPickedJob(null)
     revealResult()
     try {
-      const { job_id } = await start()
+      const { job_id } = await start(trackUpload)
+      setActiveJobId(job_id)
+      loadHistory()
+      return null
+    } catch (error) {
+      return error instanceof ApiError ? error.message : 'Something went wrong. Try again.'
+    } finally {
+      setSubmitting(false)
+    }
+  }
+
+  /** Replace character's form starts its job here, so the Result card follows it like any other. */
+  async function runReplacement(
+    upload: File,
+    start: (onProgress: UploadProgress) => Promise<JobCreated>,
+  ): Promise<string | null> {
+    if (generating) return 'Wait for the current job to finish first.'
+    setSubmitting(true)
+    setReplaceUpload(upload)
+    setUploadProgress(null)
+    setPickedJob(null)
+    revealResult()
+    try {
+      const { job_id } = await start(trackUpload)
       setActiveJobId(job_id)
       loadHistory()
       return null
@@ -433,6 +546,44 @@ export default function App() {
   }
 
   /** "Make with AI" on the Characters page: edit the main photo into another shot. */
+  /** Characters: a new H3 scene from the character's photos, followed in the Result card on Create. */
+  async function runCharacterVideo(character: Character, settings: CharacterVideoSettings): Promise<string | null> {
+    if (generating) return 'Wait for the current video to finish first.'
+    setSubmitting(true)
+    try {
+      const { job_id } = await createCharacterVideos(character.id, settings)
+      setPickedJob(null)
+      setActiveJobId(job_id)
+      loadHistory()
+      openPage('create')
+      revealResult()
+      return null
+    } catch (error) {
+      return error instanceof ApiError ? error.message : 'Something went wrong. Try again.'
+    } finally {
+      setSubmitting(false)
+    }
+  }
+
+  const h3 = health?.providers.find((p) => p.id === 'h3') ?? null
+  const characterVideo = h3
+    ? (character: Character) => ({
+        caps: h3.capabilities,
+        gpu,
+        onStart: (settings: CharacterVideoSettings) => runCharacterVideo(character, settings),
+      })
+    : null
+
+  /** Characters: "Make a video" puts the character's photo into the video form. */
+  async function handleMakeVideo(character: Character, photo: CharacterPhoto) {
+    if (generating) throw new Error('Wait for the current job to finish first.')
+    setImage(await fetchCharacterPhoto(character, photo))
+    setMode('video')
+    setFormError(null)
+    openPage('create')
+    window.scrollTo({ top: 0, behavior: scrollBehavior() })
+  }
+
   async function handleMakeShot(character: Character, photo: CharacterPhoto, shot: Shot) {
     if (generating) throw new Error('Wait for the current job to finish first.')
     if (!editCaps) throw new Error('No image editor is available right now.')
@@ -551,7 +702,7 @@ export default function App() {
   const modeSwitch =
     availableModes.length > 1 ? (
       <ModeSwitch
-        mode={replacing ? 'replace' : activeMode}
+        mode={replacing ? 'replace' : upscaling ? 'upscale' : activeMode}
         available={availableModes}
         disabled={generating}
         onChange={(next) => {
@@ -577,12 +728,13 @@ export default function App() {
     if (editCaps.cost_basis === 'usd' && perImage != null) needUsd = perImage
   }
   const waitingForApi = offline && !health
-  const canGenerate = !generating && !!image && !!prompt.trim() && !waitingForApi
+  const canGenerate = !generating && !!image && !!prompt.trim() && !waitingForApi && !gpuNotReady
 
   let generateHint: string | null = null
   if (!generating) {
     if (waitingForApi) generateHint = 'Settings appear once the API is back.'
     else if (!image || !prompt.trim()) generateHint = copy.hint
+    else if (gpuNotReady) generateHint = 'Start the GPU and wait until it says ready.'
   }
 
   let generateClass = 'bg-line text-faint cursor-not-allowed'
@@ -603,6 +755,8 @@ export default function App() {
             <CharactersPage
               onMakeShot={handleMakeShot}
               onUseInReplace={replacer ? handleUseInReplace : null}
+              onMakeVideo={handleMakeVideo}
+              characterVideo={characterVideo}
             />
           </div>
         </main>
@@ -617,14 +771,14 @@ export default function App() {
             {/* noValidate: our own messages instead of the browser's, which can't show inside closed Settings. */}
             <form
               noValidate
-              hidden={replacing}
+              hidden={replacing || upscaling}
               onSubmit={handleSubmit}
               aria-busy={generating}
               className={`${card} flex flex-col gap-5 lg:sticky lg:top-6`}
             >
               <h2 className={cardHeading}>{copy.heading}</h2>
 
-              {!replacing && modeSwitch}
+              {!replacing && !upscaling && modeSwitch}
 
               {activeProvider && modelChoices.length > 1 && (
                 <ModelPicker
@@ -636,7 +790,11 @@ export default function App() {
                 />
               )}
 
-              {activeUsage && <UsageNote usage={activeUsage} needGpuSeconds={needGpuSeconds} needUsd={needUsd} />}
+              {usesGpu ? (
+                <GpuCard status={gpu.status} error={gpu.error} pending={gpu.pending} onStart={gpu.start} onStop={gpu.stop} />
+              ) : (
+                activeUsage && <UsageNote usage={activeUsage} needGpuSeconds={needGpuSeconds} needUsd={needUsd} />
+              )}
 
               <ImageDropzone
                 file={image?.file ?? null}
@@ -657,16 +815,16 @@ export default function App() {
                   </label>
                   <span
                     className={`text-[13px] tabular-nums ${
-                      prompt.length >= PROMPT_WARN_LENGTH ? 'font-semibold text-[#8A4B00]' : 'text-muted'
+                      prompt.length >= maxPrompt * 0.9 ? 'font-semibold text-[#8A4B00]' : 'text-muted'
                     }`}
                   >
-                    {prompt.length} / {MAX_PROMPT_LENGTH}
+                    {prompt.length} / {maxPrompt}
                   </span>
                 </div>
                 <textarea
                   id="prompt"
                   rows={4}
-                  maxLength={MAX_PROMPT_LENGTH}
+                  maxLength={maxPrompt}
                   value={prompt}
                   disabled={generating}
                   onChange={(e) => setPrompt(e.target.value)}
@@ -678,11 +836,21 @@ export default function App() {
                 />
               </div>
 
-              <TipsPanel
-                key={activeMode}
-                title={activeMode === 'edit' ? 'How to write a good edit' : 'How to get a good video'}
-                tips={activeMode === 'edit' ? EDIT_TIPS : ANIMATE_TIPS}
-              />
+              {usesGpu && (
+                <TakesPicker value={takes} onChange={setTakes} disabled={generating} />
+              )}
+
+              {usesGpu ? (
+                <TipsPanel key="h3" title="How to write an H3 prompt" tips={H3_TIPS}>
+                  <CopyTemplateButton text={H3_PROMPT_TEMPLATE} />
+                </TipsPanel>
+              ) : (
+                <TipsPanel
+                  key={activeMode}
+                  title={activeMode === 'edit' ? 'How to write a good edit' : 'How to get a good video'}
+                  tips={activeMode === 'edit' ? EDIT_TIPS : ANIMATE_TIPS}
+                />
+              )}
 
               {health && activeMode === 'edit' && editCaps && (
                 <EditSettingsPanel
@@ -751,7 +919,24 @@ export default function App() {
                 busy={generating}
                 hidden={!replacing}
                 preset={replacePreset}
+                gpuCard={
+                  replacer.uses_gpu ? (
+                    <GpuCard status={gpu.status} error={gpu.error} pending={gpu.pending} onStart={gpu.start} onStop={gpu.stop} />
+                  ) : null
+                }
+                gpuReady={!replacer.uses_gpu || gpu.status?.state === 'ready'}
                 onSubmit={runReplacement}
+              />
+            )}
+
+            {upscaleOnGpu && (
+              <UpscaleForm
+                modeSwitch={upscaling ? modeSwitch : null}
+                gpu={gpu}
+                busy={generating}
+                hidden={!upscaling}
+                onSubmit={runUpscale}
+                upscale={createUpscale}
               />
             )}
 
@@ -759,7 +944,8 @@ export default function App() {
               ref={resultRef}
               job={stageJob}
               submitting={!pickedJob && (submitting || (activeJobId !== null && polledJob === null))}
-              uploadFile={replacing ? replaceUpload : (image?.file ?? null)}
+              uploadFile={replacing ? replaceUpload : upscaling ? upscaleUpload : (image?.file ?? null)}
+              uploadProgress={replacing || upscaling ? uploadProgress : null}
               connectionLost={!pickedJob && connectionLost}
               providers={health?.providers ?? []}
               mode={activeMode}

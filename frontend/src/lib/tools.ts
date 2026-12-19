@@ -6,6 +6,7 @@ export const ACTION_LABELS: Record<JobAction, string> = {
   smooth: 'Smoothed',
   extend: 'Extended',
   replace: 'Replace character',
+  reference: 'From character photos',
 }
 
 /** The progress box's heading while a tool runs. */
@@ -14,6 +15,7 @@ export const ACTION_RUNNING: Record<JobAction, string> = {
   smooth: 'Smoothing',
   extend: 'Extending',
   replace: 'Replacing the character',
+  reference: 'Making the scene',
 }
 
 /** Lengths the user can pick for the next clip, from the model's min/max/step. */

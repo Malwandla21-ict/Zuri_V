@@ -3,6 +3,7 @@ Response shapes (Pydantic models). FastAPI uses them to validate output and to
 document the API automatically on the /docs page.
 """
 
+import json
 from typing import Any, Literal
 
 from pydantic import BaseModel, Field
@@ -11,8 +12,9 @@ from .providers import Capabilities, ImageEditor, ProviderEntry
 
 JobStatus = Literal["queued", "running", "done", "failed"]
 JobKind = Literal["video", "image"]
-# upscale, smooth and extend are made from another job; replace (Replace character) from a scene video.
-JobAction = Literal["upscale", "smooth", "extend", "replace"]
+# upscale, smooth and extend are made from another job; replace (Replace character) from a scene video;
+# reference (Reference to Video) from a character's photos.
+JobAction = Literal["upscale", "smooth", "extend", "replace", "reference"]
 
 
 class JobOut(BaseModel):
@@ -40,6 +42,8 @@ class JobOut(BaseModel):
     # Replace character only: the scene clip it started from, and swap | motion.
     scene_video_url: str | None = None
     replace_mode: Literal["swap", "motion"] | None = None
+    # Reference to Video only: the character photos it used.
+    reference_image_urls: list[str] = []
     created_at: str
     updated_at: str
 
@@ -67,6 +71,7 @@ class JobOut(BaseModel):
             edited_image_url=f"/media/edits/{row['edited_filename']}" if row["edited_filename"] else None,
             scene_video_url=f"/media/uploads/{row['scene_filename']}" if row["scene_filename"] else None,
             replace_mode=row["replace_mode"],
+            reference_image_urls=[f"/media/uploads/{name}" for name in json.loads(row["ref_filenames"] or "[]")],
             created_at=row["created_at"],
             updated_at=row["updated_at"],
         )
@@ -199,8 +204,9 @@ class ProviderOut(BaseModel):
 
 class UpscalerOut(BaseModel):
     label: str
-    cost_basis: Literal["free", "gpu_quota"]
+    cost_basis: Literal["free", "gpu_quota", "usd"]  # usd: your rented GPU, billed by the hour
     gpu_seconds: int | None  # GPU quota a run needs (you must have this much left)
+    uses_gpu: bool = False  # runs on your rented GPU: it must be on, and any video can be uploaded
     max_video_seconds: float  # longer videos can't be upscaled
     video_short_side: int  # videos already this big (e.g. 720 = 720p) can't be upscaled
     image_size: str
@@ -217,7 +223,8 @@ class ReplacerOut(BaseModel):
     """Replace character: what the service accepts and what a run costs."""
 
     label: str
-    cost_basis: Literal["free", "gpu_quota"]
+    cost_basis: Literal["free", "gpu_quota", "usd"]  # usd: your rented GPU, billed by the hour
+    uses_gpu: bool = False  # your rented GPU must be on
     min_seconds: int
     max_seconds: int
     default_seconds: int

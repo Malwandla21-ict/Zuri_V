@@ -46,7 +46,7 @@ def test_health_describes_replace(client):
     assert (info["min_seconds"], info["max_seconds"]) == (2, 20)
     assert [q["id"] for q in info["qualities"]] == ["low", "medium"]
     assert info["gpu_seconds"] is None  # the mock is free
-    assert info["max_upload_mb"] == 100
+    assert info["max_upload_mb"] == 2048
 
 
 def test_swap_a_saved_character_into_a_scene(client, png, character_id):

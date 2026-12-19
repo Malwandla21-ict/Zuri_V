@@ -81,6 +81,9 @@ ADDED_COLUMNS = {
     # Replace character: the scene clip (in uploads/) and swap | motion. image_filename is the character photo.
     "scene_filename": "TEXT",
     "replace_mode": "TEXT",
+    # Reference to Video: the character photos it used (a JSON list of files in uploads/).
+    "ref_filenames": "TEXT",
+    "aspect": "TEXT",  # portrait (9:16) | portrait_3_4 | square | landscape (16:9)
 }
 
 
@@ -133,17 +136,19 @@ def create_job(
     parent_id: str | None = None,
     scene_filename: str | None = None,
     replace_mode: str | None = None,
+    ref_filenames: str | None = None,
+    aspect: str | None = None,
 ) -> dict[str, Any]:
     job_id = job_id or uuid.uuid4().hex
     created = now()
     with connect() as conn:
         conn.execute(
             "INSERT INTO jobs (id, status, kind, prompt, provider, image_filename, duration_seconds, seed, quality, "
-            "action, parent_id, scene_filename, replace_mode, created_at, updated_at) "
-            "VALUES (?, 'queued', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "action, parent_id, scene_filename, replace_mode, ref_filenames, aspect, created_at, updated_at) "
+            "VALUES (?, 'queued', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (
                 job_id, kind, prompt, provider, image_filename, duration_seconds, seed, quality,
-                action, parent_id, scene_filename, replace_mode, created, created,
+                action, parent_id, scene_filename, replace_mode, ref_filenames, aspect, created, created,
             ),
         )
     return get_job(job_id)  # type: ignore[return-value]

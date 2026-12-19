@@ -71,7 +71,7 @@ export const REPLACE_MODES = [
 export const SCENE_TIPS: Tip[] = [
   {
     title: 'One person, in view the whole time,',
-    text: 'not cut off by the edges of the frame. A second person or a crowd confuses the tracking.',
+    text: 'not cut off by the edges of the frame. With several people, the AI may swap the wrong one.',
   },
   {
     title: 'Steady camera, clear movement.',
@@ -87,7 +87,7 @@ export const SCENE_TIPS: Tip[] = [
   },
   {
     title: 'Pick the best seconds.',
-    text: '2–5 s gives the steadiest result and uses the least GPU time. Use Start to skip to the good part.',
+    text: '5 s is a good first try (up to 15 s on your GPU; longer takes longer). Use Start to skip to the good part.',
   },
 ]
 
@@ -144,3 +144,40 @@ export const MIN_SCENE_SHORT_SIDE = 360
 export const GOOD_PHOTO_SHORT_SIDE = 768
 export const MIN_PHOTO_SHORT_SIDE = 512
 export const STEADY_SECONDS = 5
+
+/** MiniMax H3 on your own GPU: it wants MiniMax's structured prompt format (Zuri adds it to plain words). */
+export const H3_TIPS: Tip[] = [
+  {
+    title: 'Just say what happens.',
+    text: 'Zuri\'s prompt writer looks at your photo and turns your words into a detailed H3 prompt: what the body does second by second, real-speed motion, the camera and the sound. "She runs up the hill and back down" is enough.',
+  },
+  {
+    title: 'Say how fast and how much.',
+    text: 'Words like "quickly", "three times", "sprints", "jumps high" make the motion match what you mean. Add "Sound: ..." or "Music: ..." to choose the audio.',
+  },
+  {
+    title: 'Make 2-4 takes and keep the best.',
+    text: 'That\'s what people posting great clips do. Each take is a different variation of the same idea.',
+  },
+  {
+    title: 'Writing it all yourself?',
+    text: 'A prompt over 900 characters, or one already in H3\'s format, is used exactly as you wrote it. The template below gets another AI to write one.',
+  },
+  {
+    title: 'Best is the default.',
+    text: 'Best takes about 5 min. To try ideas faster, switch to Quick in Settings (about 2 min), then reuse the seed of one you like on Best.',
+  },
+]
+
+/** Pasted into another AI, which then writes an H3 prompt for Zuri. */
+export const H3_PROMPT_TEMPLATE = `You write video prompts for MiniMax H3, an image-to-video model. I give it one starting photo (called <Picture 1>) and your prompt. Ask me to describe or upload the photo and say what should happen, then reply with ONLY the prompt, in exactly this format and under 1,800 characters:
+
+For the target video, at 0.00 seconds into the target video, <Picture 1> (from [Shot 1]) is fully referenced.
+
+integrated_multimodal_description: [Shot 1] <one rich paragraph: the visual style (e.g. "Live-action, cinematic" or "3D CG"), who is in the shot and what they look like, exactly what each person does from start to finish, facial expressions, how the camera moves (e.g. "the camera pushes in with small amplitude at slow speed", "the camera holds a static shot"), lighting and mood. Spoken lines go inside the action as: (S1) says <d>[English] the words</d>.>
+
+overall_soundscape: <the sounds you hear: footsteps, wind, room tone, voices>
+
+non_diegetic_music: <background music style, or N/A>
+
+Rules: describe motion over time, not just the picture. Keep the people and setting the same as in the photo. One shot only. No lists, no headings other than the three field names.`

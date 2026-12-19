@@ -6,6 +6,7 @@ Run locally (from backend/, venv active):
 Then open http://localhost:7860/docs
 """
 
+import json
 import logging
 import shutil
 import uuid
@@ -15,8 +16,9 @@ from fastapi import BackgroundTasks, FastAPI, File, Form, HTTPException, Query, 
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 
-from . import characters, db, media, replace, usage
+from . import characters, db, gpu_routes, media, references, replace, usage, video_upscale
 from .config import settings
+from .gpu import get_gpu_manager
 from .jobs import run_edit_job, run_extend_job, run_job, run_smooth_job, run_upscale_job
 from .providers import MAX_SEED, Capabilities, ImageEditCapabilities, ProviderEntry, ProviderError, load_providers
 from .schemas import (
@@ -44,6 +46,7 @@ logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name
 log = logging.getLogger("zuri")
 
 MAX_PROMPT_LENGTH = 500
+H3_MAX_PROMPT_LENGTH = 2000  # MiniMax H3's structured prompts are long
 MAX_EXTENDED_SECONDS = 60  # Extend stops here: each step re-encodes, and long videos get slow
 
 # Folders must exist before StaticFiles can serve them.
@@ -61,12 +64,17 @@ async def lifespan(app: FastAPI):
     app.state.default_provider = settings.ai_provider
     app.state.upscaler = create_upscaler(settings)
     app.state.replacer = replace.create_replacer(settings)
+    gpu = get_gpu_manager(settings)
+    if gpu:  # checks the rented GPU every 10-30 s: setup progress, auto-stop
+        gpu.start_watchdog()
     log.info(
         "Zuri_V API ready. Providers: %s (default %s)",
         ", ".join(app.state.providers),
         settings.ai_provider,
     )
     yield
+    if gpu:
+        gpu.shutdown()
 
 
 app = FastAPI(
@@ -99,6 +107,9 @@ app.mount("/media/characters", StaticFiles(directory=settings.characters_dir), n
 
 app.include_router(characters.router)
 app.include_router(replace.router)
+app.include_router(gpu_routes.router)
+app.include_router(references.router)
+app.include_router(video_upscale.router)
 
 
 @app.get("/", include_in_schema=False)
@@ -121,6 +132,7 @@ def health(request: Request) -> Health:
             video_short_side=upscaler.video_short_side,
             image_size=upscaler.image_size,
             video_size=upscaler.video_size,
+            uses_gpu=getattr(upscaler, "gpu", None) is not None,
         )
         if upscaler
         else None,
@@ -142,6 +154,7 @@ def _replacer_out(replacer: replace.CharacterReplacer | None) -> ReplacerOut | N
     return ReplacerOut(
         label=replacer.label,
         cost_basis=replacer.cost_basis,
+        uses_gpu=getattr(replacer, "gpu", None) is not None,
         min_seconds=replacer.min_seconds,
         max_seconds=replacer.max_seconds,
         default_seconds=replacer.default_seconds,
@@ -199,7 +212,9 @@ async def create_job(
     request: Request,
     background_tasks: BackgroundTasks,
     image: UploadFile = File(..., description="JPEG, PNG or WebP image"),
-    prompt: str = Form(..., description="Describe the motion you want", max_length=MAX_PROMPT_LENGTH),
+    prompt: str = Form(
+        ..., description="Describe the motion you want (up to 500 characters; 2000 for h3)", max_length=H3_MAX_PROMPT_LENGTH
+    ),
     duration_seconds: float | None = Form(
         None, description="Video length in seconds. Allowed range: see /api/health capabilities."
     ),
@@ -215,6 +230,11 @@ async def create_job(
 
     provider = _pick_provider(request, provider).video
     duration, quality = _validate_settings(provider.capabilities, duration_seconds, seed, quality)
+    if len(prompt) > MAX_PROMPT_LENGTH and provider.name != "h3":
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT, f"The prompt is too long: keep it under {MAX_PROMPT_LENGTH} characters."
+        )
+    _check_gpu_ready(provider)
 
     job_id = uuid.uuid4().hex
     image_filename = await _save_image(image, job_id)
@@ -371,6 +391,7 @@ def upscale_job(job_id: str, request: Request, background_tasks: BackgroundTasks
                 "Upscale a clip before you extend it.",
             )
     _check_gpu_quota(upscaler)
+    _check_gpu_ready(upscaler)
     new_id = _new_tool_job(parent, "upscale")
     background_tasks.add_task(run_upscale_job, new_id, upscaler)
     return JobCreated(job_id=new_id, status="queued")
@@ -406,6 +427,7 @@ def extend_job(job_id: str, body: ExtendRequest, request: Request, background_ta
             status.HTTP_400_BAD_REQUEST, "The model that made this video isn't on offer any more, so it can't be extended."
         )
     duration, quality = _validate_settings(entry.video.capabilities, body.duration_seconds, None, parent["quality"])
+    _check_gpu_ready(entry.video)
     info = _probe(parent)
     if info.duration + duration > MAX_EXTENDED_SECONDS + 0.5:
         raise HTTPException(
@@ -502,6 +524,7 @@ def _delete(row: dict) -> None:
         settings.videos_dir / row["video_filename"] if row["video_filename"] else None,
         settings.edits_dir / row["edited_filename"] if row["edited_filename"] else None,
         settings.uploads_dir / row["scene_filename"] if row["scene_filename"] else None,
+        *(settings.uploads_dir / name for name in json.loads(row["ref_filenames"] or "[]")),
     ]
     for path in files:
         if path is not None:
@@ -520,6 +543,17 @@ def _pick_provider(request: Request, name: str | None) -> ProviderEntry:
             f"Unknown model '{name}'. Choose one of: {', '.join(providers)}.",
         )
     return entry
+
+
+def _check_gpu_ready(provider) -> None:
+    """Your own GPU must be on and ready before a job is queued for it."""
+    gpu = getattr(provider, "gpu", None)
+    if gpu is None:
+        return
+    try:
+        gpu.target()
+    except ProviderError as exc:
+        raise HTTPException(status.HTTP_409_CONFLICT, str(exc)) from exc
 
 
 def _validate_settings(

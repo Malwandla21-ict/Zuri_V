@@ -5,6 +5,7 @@ import { REPLACE_FIXES } from '../lib/guides'
 import { ACTION_LABELS, ACTION_RUNNING } from '../lib/tools'
 import { card, cardHeading, primaryButton, secondaryButton } from '../lib/ui'
 import { AddToCharacter, type ShotTarget } from './AddToCharacter'
+import { CompareVideos } from './CompareVideos'
 import { FieldError } from './FieldError'
 import { AlertCircleIcon, ChevronIcon, DownloadIcon, GhostMark, Spinner, WifiOffIcon } from './icons'
 import { JobManage, type ManageActions } from './JobManage'
@@ -18,6 +19,8 @@ interface Props {
   submitting: boolean
   /** The file being uploaded, shown while submitting. */
   uploadFile: File | null
+  /** Bytes sent so far, for big uploads (Replace, Upscale). */
+  uploadProgress?: { sent: number; total: number } | null
   connectionLost: boolean
   /** The providers on offer, to look up what made each job (its quality names, sound, seeds). */
   providers: Provider[]
@@ -79,6 +82,7 @@ function StageContent({
   job,
   submitting,
   uploadFile,
+  uploadProgress,
   connectionLost,
   providers,
   mode,
@@ -93,15 +97,28 @@ function StageContent({
 }: Omit<Props, 'ref'>) {
   const jobProvider = job ? providers.find((p) => p.id === job.provider) : undefined
   if (submitting) {
+    const sentAll = !!uploadProgress && uploadProgress.sent >= uploadProgress.total
+    const percent = uploadProgress ? Math.floor((uploadProgress.sent / Math.max(1, uploadProgress.total)) * 100) : null
     return (
       <CenteredBox>
         <Spinner size={24} strokeWidth={2.5} className="text-ink" />
-        <p className="text-[15px] font-semibold">Uploading…</p>
+        <p className="text-[15px] font-semibold" role="status">
+          {sentAll ? 'Uploaded. Getting it ready…' : percent !== null ? `Uploading… ${percent}%` : 'Uploading…'}
+        </p>
         {uploadFile && (
           <p className="max-w-full truncate text-sm text-muted">
-            {uploadFile.name} · {formatBytes(uploadFile.size)}
+            {uploadFile.name} ·{' '}
+            {uploadProgress && !sentAll
+              ? `${formatBytes(uploadProgress.sent)} of ${formatBytes(uploadProgress.total)}`
+              : formatBytes(uploadFile.size)}
           </p>
         )}
+        {percent !== null && !sentAll && (
+          <div className="h-1.5 w-full max-w-[280px] overflow-hidden rounded-full bg-line" aria-hidden="true">
+            <div className="h-full rounded-full bg-ink transition-[width]" style={{ width: `${percent}%` }} />
+          </div>
+        )}
+        <p className="text-[13px] text-muted">Keep this page open until the job starts.</p>
       </CenteredBox>
     )
   }
@@ -145,12 +162,23 @@ function StageContent({
         <Result
           job={job}
           qualityLabel={qualityLabel}
-          // Replace character keeps the scene clip's own sound.
-          hasAudio={replaced || !!caps?.has_audio}
+          // Replace character and Upscale keep the clip's own sound.
+          hasAudio={replaced || job.action === 'upscale' || !!caps?.has_audio}
           canReuseSeed={!!caps?.supports_seed}
           onReuseSeed={() => onReuseSeed(job)}
         />
         {replaced && <ReplaceFollowUp key={`replace-${job.id}`} job={job} />}
+        {job.action === 'upscale' && job.scene_video_url && job.video_url && (
+          <details open className="group rounded-box border border-line">
+            <summary className="flex h-11 cursor-pointer items-center justify-between gap-3 px-3.5 text-sm font-semibold">
+              Compare before and after
+              <ChevronIcon size={18} className="shrink-0 text-muted group-open:rotate-180" />
+            </summary>
+            <div className="border-t border-line p-3">
+              <CompareVideos key={job.id} before={mediaUrl(job.scene_video_url)} after={mediaUrl(job.video_url)} />
+            </div>
+          </details>
+        )}
         <JobTools key={`tools-${job.id}`} job={job} tools={tools} provider={jobProvider} gpuLeft={gpuLeft} onStarted={onToolStarted} />
         <JobManage key={job.id} job={job} {...manage} />
       </>

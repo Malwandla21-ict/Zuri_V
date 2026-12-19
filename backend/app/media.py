@@ -90,14 +90,24 @@ def clean_photo(source: Path, destination: Path, max_side: int = 2048) -> tuple[
     fit = f"scale='min({max_side},iw)':'min({max_side},ih)':force_original_aspect_ratio=decrease"
     quality = [] if destination.suffix == ".png" else ["-q:v", 2, "-pix_fmt", "yuvj444p"]
     _run("-i", source, "-map_metadata", -1, "-vf", fit, "-frames:v", 1, *quality, destination)
+    return image_size(destination)
+
+
+def image_size(path: Path) -> tuple[int, int]:
+    """An image's (width, height) in pixels."""
     details = subprocess.run(
-        [_ffmpeg_exe(), "-hide_banner", "-i", str(destination)],
+        [_ffmpeg_exe(), "-hide_banner", "-i", str(path)],
         capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60,
     ).stderr
     size = re.search(r"Video: .*?, (\d{1,5})x(\d{1,5})", details)
     if not size:
         raise ProviderError("Couldn't read this image.")
     return int(size.group(1)), int(size.group(2))
+
+
+def first_frame(video: Path, destination: Path) -> None:
+    """Save the video's first frame as an image (an uploaded video's picture in History)."""
+    _run("-i", video, "-frames:v", 1, destination)
 
 
 def last_frame(video: Path, destination: Path) -> None:
@@ -166,6 +176,29 @@ def copy_audio(video: Path, audio_source: Path, destination: Path) -> None:
         "-i", video, "-i", audio_source,
         "-map", "0:v", "-map", "1:a",
         "-c:v", "copy", "-c:a", "aac", "-b:a", "160k", "-shortest",
+        destination,
+    )
+
+
+def to_fps(source: Path, destination: Path, fps: int) -> None:
+    """The same video at another frame rate, with its sound (H3 takes reference videos at 24 fps)."""
+    _run("-i", source, "-map", "0:v:0", "-map", "0:a:0?", "-vf", f"fps={fps}", *_H264, "-c:a", "aac", "-b:a", "160k", destination)
+
+
+def trim(source: Path, destination: Path, start: float, seconds: float, max_fps: float = 30) -> None:
+    """
+    Keep `seconds` from `start` at the video's own size, with its sound, nearly lossless
+    (it's what the upscaler starts from). Frame rates above `max_fps` come down to it:
+    60 fps would double the GPU time for motion you'd hardly see.
+    """
+    info = probe(source)
+    filters = f"fps={max_fps:g}," if info.fps > max_fps + 0.5 else ""
+    _run(
+        "-ss", f"{start:.3f}", "-i", source, "-t", f"{seconds:.3f}",
+        "-map", "0:v:0", "-map", "0:a:0?", "-map_metadata", -1,
+        "-vf", filters + "scale=trunc(iw/2)*2:trunc(ih/2)*2,setsar=1",
+        "-c:v", "libx264", "-preset", "medium", "-crf", "12", "-pix_fmt", "yuv420p", "-movflags", "+faststart",
+        "-c:a", "aac", "-b:a", "192k",
         destination,
     )
 

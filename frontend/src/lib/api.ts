@@ -15,7 +15,7 @@ export type JobKind = 'video' | 'image'
  * Made from another job's result: bigger and sharper, smoother motion, or longer.
  * "replace" is Replace character, made from a scene video (it has no parent job).
  */
-export type JobAction = 'upscale' | 'smooth' | 'extend' | 'replace'
+export type JobAction = 'upscale' | 'smooth' | 'extend' | 'replace' | 'reference'
 /** Replace character: into the clip's scene, or the photo copies the clip's moves. */
 export type ReplaceMode = 'swap' | 'motion'
 export type ErrorCode = 'quota_exceeded' | 'content_blocked' | 'provider_error' | 'internal_error'
@@ -46,6 +46,8 @@ export interface Job {
   /** Replace character only: the scene clip it started from. */
   scene_video_url: string | null
   replace_mode: ReplaceMode | null
+  /** Reference to Video only: the character photos it used. */
+  reference_image_urls: string[]
   created_at: string
   updated_at: string
 }
@@ -103,9 +105,11 @@ export interface Tools {
   /** null when no upscaler is set up. */
   upscale: {
     label: string
-    cost_basis: 'free' | 'gpu_quota'
+    cost_basis: 'free' | 'gpu_quota' | 'usd'
     /** Free GPU time one run needs: you must have this much left. */
     gpu_seconds: number | null
+    /** Runs on your rented GPU: it must be on, and any video can be uploaded (Upscale tab). */
+    uses_gpu: boolean
     max_video_seconds: number
     /** Videos whose short side is already this big (720 = 720p) can't be made bigger. */
     video_short_side: number
@@ -122,7 +126,9 @@ export interface Tools {
 /** Replace character: what the service takes and what a run costs. Mirrors ReplacerOut. */
 export interface Replacer {
   label: string
-  cost_basis: 'free' | 'gpu_quota'
+  cost_basis: 'free' | 'gpu_quota' | 'usd'
+  /** Runs on your rented GPU: it must be on. */
+  uses_gpu: boolean
   min_seconds: number
   max_seconds: number
   default_seconds: number
@@ -175,6 +181,42 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   }
   if (response.status === 204) return undefined as T // e.g. DELETE: no body
   return (await response.json()) as T
+}
+
+/** How much of an upload has been sent, in bytes. */
+export type UploadProgress = (sent: number, total: number) => void
+
+/**
+ * POST a form with upload progress (fetch can't report it). Big videos can take a while to
+ * send, so the page shows how far along it is.
+ */
+function uploadRequest<T>(path: string, form: FormData, onProgress?: UploadProgress): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest()
+    xhr.open('POST', `${API_URL}${path}`)
+    xhr.responseType = 'text'
+    if (onProgress) xhr.upload.onprogress = (e) => e.lengthComputable && onProgress(e.loaded, e.total)
+    xhr.onerror = () => reject(new ApiError("Can't reach the server. Is the backend running?", 0))
+    xhr.onabort = () => reject(new ApiError('The upload was cancelled.', 0))
+    xhr.onload = () => {
+      let body: { detail?: unknown } | null = null
+      try {
+        body = JSON.parse(xhr.responseText)
+      } catch {
+        /* not JSON */
+      }
+      if (xhr.status >= 200 && xhr.status < 300) return resolve(body as T)
+      const detail = body?.detail
+      const message =
+        typeof detail === 'string'
+          ? detail
+          : Array.isArray(detail) && detail[0]?.msg
+            ? String(detail[0].msg)
+            : `Request failed (${xhr.status}). Please try again.`
+      reject(new ApiError(message, xhr.status))
+    }
+    xhr.send(form)
+  })
 }
 
 /** FastAPI errors look like {"detail": "..."} or {"detail": [{msg: "..."}]}. */
@@ -250,7 +292,12 @@ export interface ReplaceSettings {
 }
 
 /** Start Replace character. Poll it with getJob() like any job. */
-export function createReplacement(scene: File, photo: File, settings: ReplaceSettings): Promise<JobCreated> {
+export function createReplacement(
+  scene: File,
+  photo: File,
+  settings: ReplaceSettings,
+  onProgress?: UploadProgress,
+): Promise<JobCreated> {
   const form = new FormData()
   form.append('video', scene)
   form.append('image', photo)
@@ -260,7 +307,7 @@ export function createReplacement(scene: File, photo: File, settings: ReplaceSet
   form.append('quality', settings.quality)
   if (settings.characterId) form.append('character_id', settings.characterId)
   form.append('consent', String(settings.consent))
-  return request('/api/replacements', { method: 'POST', body: form })
+  return uploadRequest('/api/replacements', form, onProgress)
 }
 
 /** A Replace character job's scene clip as a File, to use it again. */
@@ -482,4 +529,87 @@ export async function fetchCharacterPhoto(character: Character, photo: Character
   if (!response?.ok) throw new ApiError("Couldn't load the photo. Please try again.", response?.status ?? 0)
   const blob = await response.blob()
   return new File([blob], `${character.trigger}${extensionOf(photo.image_url)}`, { type: blob.type })
+}
+
+/** Your own rented GPU (MiniMax H3). Mirrors GpuOut in backend/app/gpu_routes.py */
+export interface GpuStatus {
+  state: 'off' | 'starting' | 'setting_up' | 'ready' | 'stopping' | 'error'
+  message: string
+  /** Setup progress, 0-100. */
+  progress: number | null
+  started_at: string | null
+  cost_per_hour: number | null
+  cost_so_far_usd: number | null
+  /** Runpod credit left. */
+  balance_usd: number | null
+  /** When it turns itself off if nothing else happens. */
+  auto_stop_at: string | null
+  idle_minutes: number
+  /** A video is being made right now. */
+  busy: boolean
+}
+
+export function getGpu(): Promise<GpuStatus> {
+  return request('/api/gpu')
+}
+
+/** Rent the GPU and set up H3 on it. Costs money by the hour until it's stopped. */
+export function startGpu(): Promise<GpuStatus> {
+  return request('/api/gpu/start', { method: 'POST' })
+}
+
+export function stopGpu(): Promise<GpuStatus> {
+  return request('/api/gpu/stop', { method: 'POST' })
+}
+
+/** 'portrait' is 9:16. */
+export type VideoAspect = 'portrait' | 'portrait_3_4' | 'square' | 'landscape'
+
+export interface CharacterVideoSettings {
+  prompt: string
+  durationSeconds: number
+  quality: string | null
+  aspect: VideoAspect
+  /** How many of the character's photos to use (1-9). */
+  photos: number
+  /** How many versions to make, each with its own random seed. */
+  takes: number
+}
+
+/** Reference to Video: a new scene with this character, made from its photos (H3 on your GPU). */
+export function createCharacterVideo(characterId: string, settings: CharacterVideoSettings): Promise<JobCreated> {
+  const form = new FormData()
+  form.append('prompt', settings.prompt)
+  form.append('duration_seconds', String(settings.durationSeconds))
+  if (settings.quality !== null) form.append('quality', settings.quality)
+  form.append('aspect', settings.aspect)
+  form.append('photos', String(settings.photos))
+  return request(`/api/characters/${encodeURIComponent(characterId)}/video`, { method: 'POST', body: form })
+}
+
+/** Several takes of the same scene, queued one after another; resolves to the first job. */
+export async function createCharacterVideos(characterId: string, settings: CharacterVideoSettings): Promise<JobCreated> {
+  let first: JobCreated | null = null
+  for (let take = 0; take < Math.max(1, settings.takes); take++) {
+    const job = await createCharacterVideo(characterId, settings)
+    first ??= job
+  }
+  return first as JobCreated
+}
+
+/** Upscale an uploaded video on your GPU (SeedVR2 7B): `target` is the result's short side. */
+/** Upscale `seconds` of `video` from `startSeconds` (the server cuts that part out first). */
+export function createUpscale(
+  video: File,
+  target: 720 | 1080,
+  startSeconds = 0,
+  seconds?: number,
+  onProgress?: UploadProgress,
+): Promise<JobCreated> {
+  const form = new FormData()
+  form.append('video', video)
+  form.append('target', String(target))
+  form.append('start_seconds', startSeconds.toFixed(2))
+  if (seconds !== undefined) form.append('seconds', seconds.toFixed(2))
+  return uploadRequest('/api/upscale', form, onProgress)
 }

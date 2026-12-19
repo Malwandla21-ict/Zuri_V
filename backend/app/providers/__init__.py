@@ -5,7 +5,8 @@ between them in the UI (the "Model" picker).
 Which services are offered:
   - PROVIDERS in .env (e.g. "mock,xai") lists them explicitly; each must work.
   - Without PROVIDERS, every service that's set up is offered: mock always,
-    hf_space when HF_TOKEN is set, xai when XAI_API_KEY is set.
+    hf_space when HF_TOKEN is set, xai when XAI_API_KEY is set, and h3 (MiniMax H3
+    on your own rented GPU) when RUNPOD_API_KEY is set.
 AI_PROVIDER is the one selected by default and must be among them.
 
 To add a provider later:
@@ -37,7 +38,7 @@ from .base import (
 
 log = logging.getLogger(__name__)
 
-AVAILABLE_PROVIDERS = ("mock", "hf_space", "xai")
+AVAILABLE_PROVIDERS = ("mock", "hf_space", "xai", "h3")
 
 
 @dataclass(frozen=True)
@@ -66,6 +67,14 @@ def create_provider(name: str, settings: Settings) -> VideoProvider:
         from .xai import XAIProvider
 
         return XAIProvider(api_key=settings.xai_api_key)
+    if name == "h3":
+        from ..gpu import get_gpu_manager
+        from .comfy_h3 import H3Provider
+
+        gpu = get_gpu_manager(settings)
+        if gpu is None:
+            raise ProviderError("RUNPOD_API_KEY is not set, so the h3 provider (your own GPU) can't run.")
+        return H3Provider(gpu)
     raise ValueError(f"Unknown provider '{name}'. Choose from: {', '.join(AVAILABLE_PROVIDERS)}")
 
 

@@ -6,6 +6,7 @@ Flow:  POST /api/jobs (or /api/edits) -> job saved as "queued" -> client gets jo
        client polls GET /api/jobs/{id} every few seconds to watch progress.
 """
 
+import json
 import logging
 import threading
 from collections.abc import Callable
@@ -146,6 +147,37 @@ def run_replace_job(job_id: str, replacer: "CharacterReplacer") -> None:
         log.info("Replace job %s done", job_id)
 
 
+def run_reference_job(job_id: str, provider) -> None:
+    """Reference to Video (H3 on your GPU): the character photos were copied to uploads/ with the job."""
+    job = db.get_job(job_id)
+    if job is None:
+        log.error("Job %s vanished before it could run", job_id)
+        return
+
+    with _generation_lock:
+        db.update_job(job_id, status="running")
+        video_filename = f"{job_id}.mp4"
+        output = settings.videos_dir / video_filename
+        references = [settings.uploads_dir / name for name in json.loads(job["ref_filenames"] or "[]")]
+        options = GenerationOptions(duration_seconds=job["duration_seconds"], seed=job["seed"], quality=job["quality"])
+
+        def report_progress(percent: int) -> None:
+            db.update_job(job_id, progress=percent)
+
+        try:
+            result = provider.generate_from_references(
+                references, job["prompt"], job["aspect"] or "portrait", output, options, report_progress
+            )
+        except Exception as exc:
+            output.unlink(missing_ok=True)
+            _record_failure(job_id, exc)
+            return
+        db.update_job(
+            job_id, status="done", video_filename=video_filename, seed=result.seed, cost_usd=result.cost_usd, progress=100
+        )
+        log.info("Reference job %s done", job_id)
+
+
 # ---------------------------------------------------------------------------
 # Tools: new jobs made from a finished job's result (upscale, smooth, extend).
 # Each makes a new history item and leaves the original as it was.
@@ -174,7 +206,7 @@ def run_upscale_job(job_id: str, upscaler: Upscaler) -> None:
         name = f"{job_id}.mp4"
         raw = settings.videos_dir / f"{job_id}.upscaled.mp4"
         try:
-            upscaler.upscale(source, raw, info.fps)
+            upscaler.upscale(source, raw, info.fps, on_progress=_progress)
             if info.has_audio:  # the upscaler drops the sound, so put it back
                 media.copy_audio(raw, source, settings.videos_dir / name)
             else:
@@ -184,6 +216,33 @@ def run_upscale_job(job_id: str, upscaler: Upscaler) -> None:
         return {"video_filename": name}
 
     _run_tool(job_id, "Upscale", work)
+
+
+def run_video_upscale_job(job_id: str, upscaler: Upscaler, target: int) -> None:
+    """An uploaded video, upscaled on your GPU (video_upscale.py). Like run_upscale_job, without an original job."""
+    job = db.get_job(job_id)
+    if job is None:
+        log.error("Job %s vanished before it could run", job_id)
+        return
+    with _generation_lock:
+        db.update_job(job_id, status="running")
+        source = settings.uploads_dir / job["scene_filename"]
+        name = f"{job_id}.mp4"
+        raw = settings.videos_dir / f"{job_id}.upscaled.mp4"
+        try:
+            info = media.probe(source)
+            upscaler.upscale(source, raw, info.fps, target=target, on_progress=lambda p: db.update_job(job_id, progress=p))
+            if info.has_audio:  # put the original sound back
+                media.copy_audio(raw, source, settings.videos_dir / name)
+            else:
+                raw.replace(settings.videos_dir / name)
+        except Exception as exc:
+            _record_failure(job_id, exc)
+            return
+        finally:
+            raw.unlink(missing_ok=True)
+        db.update_job(job_id, status="done", progress=100, video_filename=name)
+        log.info("Upscale job %s done", job_id)
 
 
 def run_smooth_job(job_id: str) -> None:

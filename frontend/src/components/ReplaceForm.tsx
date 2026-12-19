@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type CSSProperties, type DragEvent, type FormEvent, type ReactNode } from 'react'
+import { useEffect, useState, type DragEvent, type FormEvent, type ReactNode } from 'react'
 import {
   createReplacement,
   fetchCharacterPhoto,
@@ -6,13 +6,14 @@ import {
   mediaUrl,
   type Character,
   type JobCreated,
+  type UploadProgress,
   type ProviderUsage,
   type Replacer,
   type ReplaceMode,
   type Shot,
 } from '../lib/api'
 import { replacePhoto, replacePhotos } from '../lib/characters'
-import { formatBytes, formatClock, formatSeconds } from '../lib/format'
+import { formatBytes, formatClock } from '../lib/format'
 import {
   GOOD_PHOTO_SHORT_SIDE,
   MIN_SCENE_SHORT_SIDE,
@@ -22,12 +23,14 @@ import {
   STEADY_SECONDS,
 } from '../lib/guides'
 import { card, cardHeading, secondaryButton } from '../lib/ui'
+import { VIDEO_TYPES } from '../lib/format'
+import { ClipRange, type ClipHandle } from './ClipRange'
 import { FieldError } from './FieldError'
+import { PartPlayer } from './PartPlayer'
 import { AlertCircleIcon, CheckIcon, GhostMark, Spinner, UploadIcon } from './icons'
 import { TipsPanel } from './TipsPanel'
 import { UsageNote } from './UsageNote'
 
-const VIDEO_TYPES = ['video/mp4', 'video/quicktime', 'video/webm', 'video/x-matroska']
 const PHOTO_TYPES = ['image/jpeg', 'image/png', 'image/webp']
 const MAX_PHOTO_MB = 10
 
@@ -58,8 +61,11 @@ interface Props {
   busy: boolean
   hidden: boolean
   preset: ReplacePreset | null
+  /** Your GPU's card (Start/Stop), when Replace runs on it; gpuReady says it's ready. */
+  gpuCard?: ReactNode
+  gpuReady?: boolean
   /** Starts the job and follows it in the Result card. Returns an error message, or null. */
-  onSubmit: (upload: File, start: () => Promise<JobCreated>) => Promise<string | null>
+  onSubmit: (upload: File, start: (onProgress: UploadProgress) => Promise<JobCreated>) => Promise<string | null>
 }
 
 interface Scene {
@@ -86,10 +92,21 @@ interface Photo {
 type Level = 'ok' | 'warn' | 'error'
 
 /** Replace character: a scene clip, ONE photo of your character, then quality. Each step checks what it can and says why. */
-export function ReplaceForm({ replacer, modeSwitch, usage, busy, hidden, preset, onSubmit }: Props) {
+export function ReplaceForm({
+  replacer,
+  modeSwitch,
+  usage,
+  busy,
+  hidden,
+  preset,
+  gpuCard,
+  gpuReady = true,
+  onSubmit,
+}: Props) {
   const [mode, setMode] = useState<ReplaceMode>(preset?.mode ?? 'swap')
   const [scene, setSceneState] = useState<Scene | null>(() => (preset?.scene ? newScene(preset.scene) : null))
   const [start, setStart] = useState(0)
+  const [playhead, setPlayhead] = useState<number | null>(null)
   const [seconds, setSeconds] = useState(() =>
     clamp(Math.round(preset?.seconds ?? replacer.default_seconds), replacer.min_seconds, replacer.max_seconds),
   )
@@ -106,7 +123,7 @@ export function ReplaceForm({ replacer, modeSwitch, usage, busy, hidden, preset,
   const [error, setError] = useState<string | null>(null)
   const [sceneRejection, setSceneRejection] = useState<string | null>(null)
   const [photoRejection, setPhotoRejection] = useState<string | null>(null)
-  const videoRef = useRef<HTMLVideoElement>(null)
+  const [seek, setSeek] = useState<{ at: number } | null>(null)
 
   // Fresh characters each time the form shows: some may have been added on the Characters page.
   useEffect(() => {
@@ -204,14 +221,14 @@ export function ReplaceForm({ replacer, modeSwitch, usage, busy, hidden, preset,
   // Where the clip can start, given the length. A longer length can pull the start earlier.
   const latestStart = scene?.duration ? Math.max(0, Math.floor((scene.duration - seconds) * 10) / 10) : 0
   const from = Math.min(start, latestStart)
-  useEffect(() => {
-    if (videoRef.current && scene?.duration) videoRef.current.currentTime = from
-  }, [from, scene?.duration])
 
-  /** Play only the chosen seconds, round and round, so you see exactly what will be used. */
-  function keepInSegment(video: HTMLVideoElement) {
-    if (video.currentTime < from - 0.05 || video.currentTime > from + seconds) video.currentTime = from
+  /** Move the part; the preview jumps to the handle you moved (the last second, for End). */
+  function movePart(newStart: number, newEnd: number, moved: ClipHandle) {
+    setStart(newStart)
+    setSeconds(Math.round(newEnd - newStart))
+    setSeek({ at: moved === 'start' ? newStart : Math.max(newStart, newEnd - 1) })
   }
+
 
   // GPU time: how much this run needs, and the longest that fits in a whole day of free quota.
   const needFor = (q: string, n: number) => replacer.gpu_seconds?.[q]?.[n - replacer.min_seconds] ?? null
@@ -272,7 +289,7 @@ export function ReplaceForm({ replacer, modeSwitch, usage, busy, hidden, preset,
 
   const blocking = sceneChecks.some((c) => c.level === 'error') || tooBigForADay
   const warnings = [...sceneChecks, ...photoChecks].filter((c) => c.level === 'warn').length
-  const ready = !!scene && !!photo && (!!photo.characterId || consent) && !blocking
+  const ready = !!scene && !!photo && (!!photo.characterId || consent) && !blocking && gpuReady
   const outputSize = (size: string) => (portraitScene ? size.split(' × ').reverse().join(' × ') : size)
 
   async function submit(event: FormEvent) {
@@ -283,7 +300,7 @@ export function ReplaceForm({ replacer, modeSwitch, usage, busy, hidden, preset,
     if (blocking) return setError('Fix the red item above first.')
     if (!photo.characterId && !consent) return setError('Please tick the box about the photo first.')
     setError(null)
-    const message = await onSubmit(scene.file, () =>
+    const message = await onSubmit(scene.file, (onProgress) =>
       createReplacement(scene.file, photo.file, {
         mode,
         startSeconds: from,
@@ -291,7 +308,7 @@ export function ReplaceForm({ replacer, modeSwitch, usage, busy, hidden, preset,
         quality,
         characterId: photo.characterId,
         consent: !photo.characterId && consent,
-      }),
+      }, onProgress),
     )
     if (message) setError(message)
   }
@@ -312,6 +329,8 @@ export function ReplaceForm({ replacer, modeSwitch, usage, busy, hidden, preset,
       </div>
 
       {modeSwitch}
+
+      {gpuCard}
 
       <fieldset className="min-w-0">
         <legend className="mb-2 text-sm font-semibold">What to do</legend>
@@ -336,21 +355,15 @@ export function ReplaceForm({ replacer, modeSwitch, usage, busy, hidden, preset,
       <Step number={1} title="The scene clip">
         {scene ? (
           <div className="overflow-hidden rounded-box border border-line">
-            <div className="flex justify-center bg-black">
-              <video
-                ref={videoRef}
-                key={scene.url}
-                src={scene.url}
-                controls
-                muted
-                playsInline
-                autoPlay
-                onLoadedMetadata={(e) => sceneLoaded(e.currentTarget)}
-                onTimeUpdate={(e) => keepInSegment(e.currentTarget)}
-                onError={() => setSceneState((current) => (current ? { ...current, unplayable: true } : current))}
-                className="block max-h-[260px] w-auto max-w-full"
-              />
-            </div>
+            <PartPlayer
+              src={scene.url}
+              start={from}
+              end={scene.duration !== null ? Math.min(scene.duration, from + seconds) : null}
+              seek={seek}
+              onTime={setPlayhead}
+              onLoadedMetadata={(e) => sceneLoaded(e.currentTarget)}
+              onError={() => setSceneState((current) => (current ? { ...current, unplayable: true } : current))}
+            />
             <div className="flex items-center justify-between gap-3 border-t border-line px-3 py-2.5">
               <span className="flex min-w-0 flex-col gap-0.5">
                 <span className="truncate text-sm font-medium" title={scene.file.name}>
@@ -381,28 +394,18 @@ export function ReplaceForm({ replacer, modeSwitch, usage, busy, hidden, preset,
 
         {scene && (
           <div className="flex flex-col gap-4">
-            <Slider
-              id="replace-length"
-              label="Length"
-              value={seconds}
-              display={formatSeconds(seconds)}
-              min={replacer.min_seconds}
-              max={scene.duration !== null ? longestFor(scene.duration) : replacer.max_seconds}
-              step={1}
-              disabled={busy}
-              onChange={setSeconds}
-            />
-            {scene.duration !== null && latestStart > 0 && (
-              <Slider
-                id="replace-start"
-                label="Start at"
-                value={from}
-                display={`${clock(from)}–${clock(from + seconds)} of ${clock(scene.duration)}`}
-                min={0}
-                max={latestStart}
-                step={0.1}
+            {scene.duration !== null && scene.duration + 0.05 >= replacer.min_seconds && (
+              <ClipRange
+                id="replace-part"
+                duration={scene.duration}
+                start={from}
+                end={Math.min(scene.duration, from + seconds)}
+                minLength={replacer.min_seconds}
+                maxLength={longestFor(scene.duration)}
+                wholeSeconds
                 disabled={busy}
-                onChange={setStart}
+                playhead={playhead}
+                onChange={movePart}
               />
             )}
             <Checks items={sceneChecks} />
@@ -530,8 +533,9 @@ export function ReplaceForm({ replacer, modeSwitch, usage, busy, hidden, preset,
         <TipsPanel title="What makes a good character photo" tips={PHOTO_TIPS} defaultOpen={!photo} />
       </Step>
 
-      {/* ---------------------------------------------------------------- 3. Quality */}
-      <Step number={3} title="Quality">
+      {/* ---------------------------------------------------------------- 3. Quality (only when there's a choice) */}
+      {replacer.qualities.length > 1 && (
+        <Step number={3} title="Quality">
         <fieldset className="min-w-0">
           <legend className="sr-only">Quality</legend>
           <div className="grid grid-cols-2 gap-2">
@@ -571,7 +575,8 @@ export function ReplaceForm({ replacer, modeSwitch, usage, busy, hidden, preset,
             ]}
           />
         )}
-      </Step>
+        </Step>
+      )}
 
       {error && <FieldError>{error}</FieldError>}
 
@@ -592,8 +597,10 @@ export function ReplaceForm({ replacer, modeSwitch, usage, busy, hidden, preset,
         </button>
         {!busy && (
           <p className="text-center text-[13px] text-muted">
-            {!scene || !photo
-              ? 'Add a clip and your character to start.'
+            {!gpuReady
+              ? 'Start the GPU and wait until it says ready.'
+              : !scene || !photo
+                ? 'Add a clip and your character to start.'
               : warnings > 0
                 ? `${warnings} ${warnings === 1 ? 'thing' : 'things'} above could make the result worse. You can still go ahead.`
                 : 'Everything we can check looks good.'}
@@ -619,12 +626,6 @@ function photoShotLabel(photo: Photo, shots: Shot[]): string {
 
 function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value))
-}
-
-/** 75.5 → "1:15.5" */
-function clock(seconds: number): string {
-  const whole = Math.floor(seconds / 60)
-  return `${whole}:${(seconds - whole * 60).toFixed(1).padStart(4, '0')}`
 }
 
 function Step({ number, title, children }: { number: number; title: string; children: ReactNode }) {
@@ -702,54 +703,8 @@ function RadioCard({
   )
 }
 
-function Slider({
-  id,
-  label,
-  value,
-  display,
-  min,
-  max,
-  step,
-  disabled,
-  onChange,
-}: {
-  id: string
-  label: string
-  value: number
-  display: string
-  min: number
-  max: number
-  step: number
-  disabled?: boolean
-  onChange: (value: number) => void
-}) {
-  const fill = max > min ? ((value - min) / (max - min)) * 100 : 100
-  return (
-    <div className="flex flex-col gap-2">
-      <div className="flex items-baseline justify-between gap-3">
-        <label htmlFor={id} className="text-sm font-semibold">
-          {label}
-        </label>
-        <span className="text-[15px] font-semibold tabular-nums">{display}</span>
-      </div>
-      <input
-        id={id}
-        type="range"
-        min={min}
-        max={max}
-        step={step}
-        value={value}
-        disabled={disabled || max <= min}
-        onChange={(e) => onChange(Number(e.target.value))}
-        className="zv-range"
-        style={{ '--fill': `${fill}%` } as CSSProperties}
-      />
-    </div>
-  )
-}
-
 /** A file picker you can also drop onto. */
-function DropBox({
+export function DropBox({
   id,
   accept,
   disabled,

@@ -297,6 +297,10 @@ function CostNote({
       </>
     )
   }
+  if (caps.cost_basis === 'usd') {
+    // No per-second price: your own GPU, billed by the hour while it's on.
+    return <>Uses your GPU time{caps.has_audio && ' · includes sound'}</>
+  }
   if (caps.cost_basis === 'gpu_quota') {
     const size = imageSize ? outputSize(imageSize.width, imageSize.height) : null
     return (
