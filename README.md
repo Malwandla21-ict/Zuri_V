@@ -6,8 +6,9 @@ Turn a photo into a short AI-generated video, or edit the photo with a text inst
 ![Choosing a photo, typing a motion prompt, watching progress, then switching to Edit image](docs/images/demo.gif)
 
 A learning and portfolio project: a React frontend and a FastAPI backend, with the AI behind a
-small provider interface so the same app runs on a free GPU Space, a paid API, or a fake
-provider for development.
+small provider interface so the same app runs on a free GPU Space, a paid API, a GPU you rent
+by the hour (ComfyUI on Runpod, started and stopped from the app), or a fake provider for
+development.
 
 New to the code? Start with the short [developer guide](docs/DEVELOPER_GUIDE.pdf)
 ([Markdown version](docs/DEVELOPER_GUIDE.md)): how a request flows, where things live and why.
@@ -17,7 +18,16 @@ New to the code? Start with the short [developer guide](docs/DEVELOPER_GUIDE.pdf
 - **Animate a photo:** upload a JPEG, PNG or WebP, describe the motion, pick a length (and a
   quality, where the provider has them) and get an MP4 back.
 - **Switch models in the app:** every AI that's set up appears in a Model menu (free Wan 2.2,
-  paid Grok Imagine, or the mock), and the length, quality and price controls follow it.
+  paid Grok Imagine, MiniMax H3 on your own GPU, or the mock), and the length, quality and price
+  controls follow it.
+- **Your own GPU, one button:** **Start GPU** rents an RTX PRO 6000 on Runpod, installs ComfyUI's
+  models on it and shows the setup progress and cost so far; it switches itself off after 15 idle
+  minutes and survives an app restart. Zuri talks to ComfyUI's API directly: it uploads the inputs,
+  sends a workflow built in code (MiniMax H3 with sound, up to 15 s, four frame shapes) and
+  downloads the result. A small local LLM on the GPU (Qwen 3.5) first turns a short idea into a
+  timed shot list, and you can ask for up to 4 takes of one idea.
+- **New scenes from a character's photos:** H3 Reference to Video uses up to 9 photos of a saved
+  character to put them in a new scene, which keeps the face and body the most consistent.
 - **Edit a photo:** describe a change and get the edited image; **Animate this** sends it
   straight into the video form.
 - **Background jobs with live progress:** the API answers at once and works in the background;
@@ -30,13 +40,18 @@ New to the code? Start with the short [developer guide](docs/DEVELOPER_GUIDE.pdf
 - **History you can manage:** every video and edit, kept in SQLite. Filter (videos, images,
   starred), search prompts and names, load more, star, rename, delete one or several at once,
   and **Use again** to put a job's photo, prompt, model and settings back in the form.
-- **Improve a result:** **Upscale** (SeedVR2 redraws fine detail: images to about 2560 × 1440,
-  videos to 720p; free, but each run needs 100 s of GPU quota), **Smooth** (doubles the frame rate
-  on our own server, free and unlimited) and **Extend** (a new clip starts on the last frame and
-  is joined on, up to 60 s in total). Each makes a new history item; the original stays.
-  Edited images are saved as PNG, even when the AI sends WebP.
+- **Improve a result:** **Upscale** (SeedVR2 redraws fine detail: on your own GPU the 7B model takes
+  videos to 720p or 1080p; on the free Space the 3B model takes them to 720p), **Smooth** (doubles
+  the frame rate on our own server, free and unlimited) and **Extend** (a new clip starts on the
+  last frame and is joined on, up to 60 s in total). Each makes a new history item; the original
+  stays. Edited images are saved as PNG, even when the AI sends WebP.
+- **Upscale any video:** an Upscale tab takes a video of any length (up to 2 GB): drag the Start and
+  End handles to pick up to 30 s, play just that part, and compare before and after with a wipe
+  slider when it's done. Big uploads show their progress, and a job still running comes back
+  after a page reload.
 - **Replace character:** put your own character into a video in place of the person in it. They
-  take over the moves, face and expressions (Wan 2.2 Animate, free on a Hugging Face GPU). Or the
+  take over the moves, face and expressions (MiniMax H3 with a character-swap LoRA on your own GPU,
+  or Wan 2.2 Animate free on a Hugging Face GPU). Or the
   other way round: your character's photo copies the clip's moves. Pick the best seconds of the clip,
   then a saved character or any photo, and the form checks what it can as you go (clip and photo size,
   matching shapes, length, whether the free GPU time covers it), with tips at every step.
@@ -128,8 +143,8 @@ changes.
 | -------- | ---- |
 | Frontend | React 19, Vite, TypeScript, Tailwind CSS v4 |
 | Backend  | Python 3.12, FastAPI, SQLite, httpx, `gradio_client` |
-| AI       | Wan 2.2 and Qwen-Image-Edit on Hugging Face ZeroGPU Spaces, Grok Imagine via the xAI API |
-| Tests    | pytest with a fake xAI server (no network, no credit spent) |
+| AI       | Wan 2.2 and Qwen-Image-Edit on Hugging Face ZeroGPU Spaces, Grok Imagine via the xAI API, MiniMax H3 + SeedVR2 + Qwen 3.5 in ComfyUI on a rented Runpod GPU |
+| Tests    | pytest with fake xAI, Runpod and ComfyUI servers (no network, no credit spent) |
 
 ## Repo layout
 
@@ -211,7 +226,8 @@ anywhere. The connection is private to your devices; nothing is exposed to the i
 The app runs locally. It is ready to deploy for free (backend to a Hugging Face Docker Space,
 frontend to Vercel) but isn't deployed: see [docs/DEPLOY.md](docs/DEPLOY.md). A public
 deployment must offer only `mock` or `hf_space` (`PROVIDERS=hf_space`), never `xai`: the API has
-no login, so any visitor could spend the xAI credit.
+no login, so any visitor could spend the xAI credit. The same goes for `RUNPOD_API_KEY`: it rents
+GPUs, so it must never be on a public deployment.
 
 ## Roadmap
 
@@ -224,10 +240,16 @@ no login, so any visitor could spend the xAI credit.
 - [x] Extras: xAI provider with sound, phone access, UI redesign, image editing, model switching,
   free Qwen image edits, quota and credit tracking, history management, upscale/smooth/extend,
   character training sets, Replace character with guided checks
+- [x] Your own GPU: Runpod start/stop with auto-stop, ComfyUI workflows for MiniMax H3 (photo to
+  video, reference to video, character swap), SeedVR2 7B upscaling, a local prompt writer, in-app
+  trimming with a part preview, upload progress and live history
 
 ## Limits
 
 - One generation runs at a time; extra jobs wait in a queue.
+- Your own GPU costs by the hour (about $2.69 for an RTX PRO 6000) while it's on, and each start
+  downloads about 132 GB of models (15-20 minutes) because nothing is stored between sessions.
+  MiniMax H3's licence excludes some regions, so the pod is only rented in data centers outside them.
 - The free Hugging Face GPU quota allows only a few videos a day. Replace character is the
   heaviest: a free account (300 s a day) fits about two 2 s Low clips, up to 10 s at Low, and
   Medium only for very short clips. A rented GPU removes this limit.
